@@ -87,6 +87,13 @@ export function MorePage() {
         <div class="section-head">
           <h2>App</h2>
         </div>
+        <a class="row" href="#/camera">
+          <span class="main">
+            <div class="t">Camera test</div>
+            <div class="s">Line up the board and save training photos</div>
+          </span>
+          {chev}
+        </a>
         <a class="row" href="#/benchmark">
           <span class="main">
             <div class="t">Engine speed test</div>

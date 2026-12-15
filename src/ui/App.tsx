@@ -9,6 +9,7 @@ import { MorePage } from './pages/MorePage';
 import { BinPage } from './pages/BinPage';
 import { BenchmarkPage } from './pages/BenchmarkPage';
 import { AboutPage } from './pages/AboutPage';
+import { CameraPage } from './pages/CameraPage';
 
 function pageFor(route: string) {
   const [, section, id, extra] = route.split('/');
@@ -29,6 +30,8 @@ function pageFor(route: string) {
       return <BinPage />;
     case 'benchmark':
       return <BenchmarkPage />;
+    case 'camera':
+      return <CameraPage />;
     case 'about':
       return <AboutPage />;
     default:

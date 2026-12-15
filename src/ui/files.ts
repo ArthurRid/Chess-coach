@@ -2,8 +2,8 @@
  * Getting files out of and into the app. On iPhone, "share" opens the share
  * sheet, where "Save to Files" puts the file in iCloud Drive or on the phone.
  */
-export async function shareOrDownload(filename: string, text: string, mime: string): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  const file = new File([text], filename, { type: mime });
+export async function shareOrDownload(filename: string, content: string | Blob, mime: string): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const file = new File([content], filename, { type: mime });
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
   if (nav.share && nav.canShare?.({ files: [file] })) {
     try {

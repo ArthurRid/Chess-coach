@@ -20,6 +20,7 @@ The full research write-up and decisions are in the project's planning doc. This
 | `src/storage/` (next) | Saved games and analyses in IndexedDB, backup and restore | `GameStore` interface |
 | `src/board/` (next) | Wrapper around Chessground | `BoardView` interface |
 | `src/input/` (Stage 2) | Ways to enter moves: tap, photo per move, live camera | `MoveSource` interface |
+| `src/input/camera/` | Board geometry (corners to 8×8 grid via a homography), training-photo store (its own IndexedDB database, separate from games), ZIP export | Pure maths in `geometry.ts`; no network |
 | `src/ui/` | Screens (Preact) | Uses the interfaces above, never the implementations' internals |
 | `src/benchmark/` | Engine speed test | |
 
