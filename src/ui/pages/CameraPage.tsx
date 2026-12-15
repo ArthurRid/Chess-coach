@@ -43,6 +43,8 @@ const GRAB = 34;
 export function CameraPage() {
   const video = useRef<HTMLVideoElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  const loupe = useRef<HTMLCanvasElement>(null);
+  const [loupeAt, setLoupeAt] = useState<Point | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState('');
   const [corners, setCorners] = useState<Point[]>([]); // fractions of the frame
@@ -50,7 +52,7 @@ export function CameraPage() {
   const [dragging, setDragging] = useState<number | null>(null);
   const [height, setHeight] = useState<Height>('high');
   const [side, setSide] = useState<Side>('white');
-  const [position, setPosition] = useState<Position>('start');
+  const [position, setPosition] = useState<Position | null>(null);
   const [note, setNote] = useState('');
   const [count, setCount] = useState(0);
   const [message, setMessage] = useState('');
@@ -129,7 +131,31 @@ export function CameraPage() {
     } else if (corners.length < 4) {
       setCorners([...corners, p]);
       setDragging(corners.length);
+    } else {
+      return;
     }
+    setLoupeAt(p);
+    requestAnimationFrame(() => drawLoupe(p));
+  }
+
+  /** Draws a magnified view of the camera around point p, so corners can be placed precisely under a finger. */
+  function drawLoupe(p: Point) {
+    const v = video.current;
+    const c = loupe.current;
+    if (!v || !c || !size) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const zoom = 4;
+    const srcW = (size.w * (c.clientWidth / (frame.current?.getBoundingClientRect().width || c.clientWidth))) / zoom;
+    ctx.drawImage(v, p.x * size.w - srcW / 2, p.y * size.h - srcW / 2, srcW, srcW, 0, 0, c.width, c.height);
+    ctx.strokeStyle = '#CFA86A';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(c.width / 2, 0);
+    ctx.lineTo(c.width / 2, c.height);
+    ctx.moveTo(0, c.height / 2);
+    ctx.lineTo(c.width, c.height / 2);
+    ctx.stroke();
   }
 
   function onMove(e: PointerEvent) {
@@ -137,6 +163,13 @@ export function CameraPage() {
     const p = toFraction(e);
     if (!p) return;
     setCorners(corners.map((c, i) => (i === dragging ? p : c)));
+    setLoupeAt(p);
+    drawLoupe(p);
+  }
+
+  function onUp() {
+    setDragging(null);
+    setLoupeAt(null);
   }
 
   const ready = corners.length === 4 && size !== null;
@@ -166,7 +199,7 @@ export function CameraPage() {
 
   async function save() {
     const v = video.current;
-    if (!v || !size || !ordered) return;
+    if (!v || !size || !ordered || !position) return;
     setBusy(true);
     try {
       const canvas = document.createElement('canvas');
@@ -186,7 +219,8 @@ export function CameraPage() {
         note: [`${heightText}, from ${sideText}`, note.trim()].filter(Boolean).join('; '),
       });
       setCount((n) => n + 1);
-      setMessage('Photo saved on this phone.');
+      setPosition(null);
+      setMessage('Photo saved on this phone. Choose what is on the board again before the next photo.');
     } catch {
       setMessage('The photo could not be saved. Please try again.');
     } finally {
@@ -233,7 +267,7 @@ export function CameraPage() {
     <SubPage title="Camera test">
       <p class="muted">
         Point the phone at your board, then tap its four outer corners (where the 64 squares end, not the wooden edge). Drag a corner to
-        fine-tune it. The grid should sit exactly on the squares.
+        fine-tune it; a magnifier shows exactly where it sits. The grid should sit exactly on the squares.
       </p>
       {error ? (
         <p class="notice warn">{error}</p>
@@ -246,8 +280,8 @@ export function CameraPage() {
               preserveAspectRatio="none"
               onPointerDown={onDown}
               onPointerMove={onMove}
-              onPointerUp={() => setDragging(null)}
-              onPointerCancel={() => setDragging(null)}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
             >
               {lines.map(([a, b], i) => (
                 <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="cam-grid" stroke-width={stroke} />
@@ -262,6 +296,17 @@ export function CameraPage() {
               ))}
             </svg>
           )}
+          <canvas
+            ref={loupe}
+            width={240}
+            height={240}
+            class="cam-loupe"
+            style={{
+              display: loupeAt ? 'block' : 'none',
+              left: loupeAt && loupeAt.x > 0.5 ? '8px' : 'auto',
+              right: loupeAt && loupeAt.x > 0.5 ? 'auto' : '8px',
+            }}
+          />
         </div>
       )}
 
@@ -316,9 +361,10 @@ export function CameraPage() {
           onInput={(e) => setNote((e.currentTarget as HTMLInputElement).value)}
         />
       </div>
-      <button class="btn primary large" disabled={!ordered || busy} onClick={save}>
+      <button class="btn primary large" disabled={!ordered || !position || busy} onClick={save}>
         Save photo
       </button>
+      {ordered && !position && <p class="muted">Choose what is on the board to save the photo.</p>}
       {message && <p class="notice">{message}</p>}
 
       <h2>Photos to take</h2>
