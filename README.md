@@ -4,7 +4,7 @@ A free chess training companion for iPhone. Record the games you play on a real 
 
 Everything runs in Safari on the phone. There is no server, no account and no paid AI, and your games never leave the device unless you export them.
 
-**Live app:** https://arthurrid.github.io/chess-coach/
+**Live app:** https://arthurrid.github.io/Chess-coach/
 
 ## Status
 
