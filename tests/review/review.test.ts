@@ -1,0 +1,65 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { analyseGame, isComplete, type StoredAnalysis } from '../../src/core/review/analysis';
+import { buildReport } from '../../src/core/review/report';
+import { nodeStockfish } from '../helpers/nodeEngine';
+
+const engine = nodeStockfish();
+afterAll(() => engine.dispose());
+
+const SETTINGS = { nodes: 60_000, multiPv: 3 };
+const SCHOLARS_MATE = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#'];
+
+describe('game review with the real engine', () => {
+  it('analyses every position and marks the move that allowed mate as a blunder', async () => {
+    const analysis = await analyseGame({ engine, moves: SCHOLARS_MATE, settings: SETTINGS });
+    expect(isComplete(analysis)).toBe(true);
+    const report = buildReport(analysis);
+
+    const nf6 = report.moves[5];
+    expect(nf6.san).toBe('Nf6');
+    expect(nf6.judgement).toBe('Blunder');
+    expect(nf6.mateSequence).toBe('MateCreated');
+    expect(nf6.best?.san).toMatch(/g6|Qe7|Qf6/);
+    expect(nf6.alternatives.length).toBe(3);
+    expect(nf6.replyLine[0]).toBe('Qxf7#');
+
+    const mate = report.moves[6];
+    expect(mate.playedWasBest).toBe(true);
+    expect(mate.judgement).toBeNull();
+    // Lichess counts a mate as +10 pawns, which is 97.5% (not 100%).
+    expect(report.whiteWin.at(-1)).toBeGreaterThan(97);
+    expect(report.counts.black.Blunder).toBe(1);
+    expect(report.turningPoints).toContain(6);
+  }, 60_000);
+
+  it('carries on where an interrupted review stopped', async () => {
+    let saved: StoredAnalysis | undefined;
+    let calls = 0;
+    const partial = await analyseGame({
+      engine,
+      moves: SCHOLARS_MATE,
+      settings: SETTINGS,
+      save: async (a) => {
+        saved = structuredClone(a);
+      },
+      shouldStop: () => ++calls > 4,
+    });
+    expect(isComplete(partial)).toBe(false);
+    const before = saved!.positions.filter(Boolean).length;
+    expect(before).toBe(4);
+
+    let analysedAgain = 0;
+    const counting = { ...engine, info: engine.info, analyse: (...args: Parameters<typeof engine.analyse>) => { analysedAgain++; return engine.analyse(...args); } };
+    const finished = await analyseGame({ engine: counting, moves: SCHOLARS_MATE, settings: SETTINGS, existing: saved });
+    expect(isComplete(finished)).toBe(true);
+    // 8 positions: 4 already done, the final checkmate needs no engine, so 3 searches remain.
+    expect(analysedAgain).toBe(3);
+  }, 60_000);
+
+  it('starts over when the game has changed since it was analysed', async () => {
+    const first = await analyseGame({ engine, moves: ['e4', 'e5'], settings: SETTINGS });
+    const second = await analyseGame({ engine, moves: ['e4', 'c5'], settings: SETTINGS, existing: first });
+    expect(second.moves).toEqual(['e4', 'c5']);
+    expect(second.positions[2]).not.toEqual(first.positions[2]);
+  }, 60_000);
+});

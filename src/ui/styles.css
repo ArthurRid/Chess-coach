@@ -74,3 +74,25 @@ h2 { font-size: 1.15rem; margin: 20px 0 8px; }
 .moves .num { color: var(--muted); font-size: 0.9rem; }
 .move { font: inherit; background: none; border: none; color: var(--ink); text-align: left; padding: 6px 4px; border-radius: 6px; min-height: 36px; }
 .move.current { background: color-mix(in srgb, var(--accent) 22%, transparent); font-weight: 700; }
+h3 { font-size: 1rem; margin: 14px 0 6px; }
+.progress-box progress { width: 100%; height: 14px; }
+.summary { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.summary th, .summary td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.summary .big { font-size: 1.4rem; font-weight: 700; }
+.mark { display: inline-block; font-size: 0.8rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #fff; vertical-align: middle; }
+.mark.Inaccuracy { background: #3a8fc4; }
+.mark.Mistake { background: #c98200; }
+.mark.Blunder { background: #c4440a; }
+.mark.missed { background: #7a5bbf; margin-left: 6px; }
+.eval-graph { width: 100%; height: auto; display: block; border-radius: 8px; cursor: pointer; }
+.graph-black { fill: #3b4148; }
+.graph-white { fill: #f1efe9; }
+.graph-mid { stroke: #9aa7b3; stroke-dasharray: 4 4; stroke-width: 1; }
+.graph-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.graph-turning { stroke: #7a5bbf; stroke-width: 1.5; opacity: 0.6; }
+.graph-cursor { stroke: #d55e00; stroke-width: 2; }
+.link { font: inherit; background: none; border: none; color: var(--accent); padding: 4px 0; text-decoration: underline; cursor: pointer; }
+.link.active { font-weight: 700; }
+.moments, .alternatives { padding-left: 20px; margin: 6px 0; }
+.moments li, .alternatives li { margin-bottom: 4px; }
+.move-panel h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
