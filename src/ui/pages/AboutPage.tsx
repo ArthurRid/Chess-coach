@@ -1,0 +1,39 @@
+const CREDITS = [
+  { name: 'Stockfish', what: 'Chess engine', licence: 'GPL-3.0', url: 'https://github.com/official-stockfish/Stockfish' },
+  { name: 'Stockfish.js', what: 'Stockfish compiled for the browser (19, lite single-threaded)', licence: 'GPL-3.0', url: 'https://github.com/nmrugg/stockfish.js' },
+  { name: 'chess.js', what: 'Chess rules, legal moves and PGN', licence: 'BSD-2-Clause', url: 'https://github.com/jhlywa/chess.js' },
+  { name: 'Chessground', what: 'The chessboard (from Lichess)', licence: 'GPL-3.0', url: 'https://github.com/lichess-org/chessground' },
+  { name: 'Lichess (lila)', what: 'Accuracy and mistake formulas, rewritten in TypeScript', licence: 'AGPL-3.0', url: 'https://github.com/lichess-org/lila' },
+  { name: 'scalachess', what: 'Winning-chance formula and game-phase rules, rewritten in TypeScript', licence: 'MIT', url: 'https://github.com/lichess-org/scalachess' },
+  { name: 'Preact', what: 'User interface', licence: 'MIT', url: 'https://github.com/preactjs/preact' },
+  { name: 'idb', what: 'Saving games on the phone', licence: 'ISC', url: 'https://github.com/jakearchibald/idb' },
+];
+
+export function AboutPage() {
+  return (
+    <section class="card">
+      <h1>About</h1>
+      <p>
+        Chess Coach is free software under the{' '}
+        <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License v3</a>. The source code is on{' '}
+        <a href="https://github.com/ArthurRid/chess-coach">GitHub</a>.
+      </p>
+      <p>
+        <strong>Privacy:</strong> your games, PGNs and settings are stored only on this device. There are no accounts,
+        no analytics and no tracking. Nothing is sent anywhere unless you export or share it yourself.
+      </p>
+      <h2>Built with</h2>
+      <ul class="credits">
+        {CREDITS.map((c) => (
+          <li key={c.name}>
+            <a href={c.url}>{c.name}</a> ({c.licence}): {c.what}
+          </li>
+        ))}
+      </ul>
+      <p class="muted">
+        Full licence texts are in the repository's LICENSE and THIRD_PARTY_NOTICES.md files, and the engine's licence is
+        served at <a href="engine/COPYING.txt">engine/COPYING.txt</a>.
+      </p>
+    </section>
+  );
+}

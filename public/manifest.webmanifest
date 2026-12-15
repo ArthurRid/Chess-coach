@@ -1,0 +1,14 @@
+{
+  "name": "Chess Coach",
+  "short_name": "Chess Coach",
+  "description": "Record your over-the-board games and get a coaching review afterwards.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#1f2a36",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
