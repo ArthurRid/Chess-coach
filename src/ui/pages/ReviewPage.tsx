@@ -2,24 +2,26 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
 import { ChessBoard } from '../../board/ChessBoard';
+import { legalDests } from '../../board/legal';
 import type { Arrow, BoardState } from '../../board/types';
 import { toPgn, type SavedGame } from '../../core/game/model';
-import { formatScore, type Color } from '../../core/lichess/score';
+import { formatScore, type Color, type Score } from '../../core/lichess/score';
+import { winPercentFromScore } from '../../core/lichess/winPercent';
 import { findOpening, type OpeningInfo } from '../../core/openings';
 import { analyseGame, isComplete, isUsable, type StoredAnalysis } from '../../core/review/analysis';
 import { buildReport, type GameReport, type MoveReview } from '../../core/review/report';
-import { explainMove, type Explanation, type Names } from '../../core/explain/explain';
+import { explainMove, forkThreatAfter, type Names } from '../../core/explain/explain';
+import { bestCard, classOf, coachCard, CLASS_WORD, type CoachCard, type MoveClass } from '../../core/explain/coach';
+import { passTurn, threatsAgainstSideToMove } from '../../core/explain/facts';
 import { StockfishEngine } from '../../engine/stockfish';
 import { EvalGraph } from '../components/EvalGraph';
 import { Icon } from '../components/Icon';
-import { MARK_COLOR, MARK_WORD, Mark, kindOf, type MarkKind } from '../components/Mark';
+import { Mark, type MarkKind } from '../components/Mark';
 import { NavBar } from '../components/NavBar';
-import { Sheet } from '../components/Sheet';
 import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
-import { ENGINE_ID, opponentOf, versus } from '../summaries';
+import { ENGINE_ID, OUTCOME_WORD, opponentOf, outcomeOf, versus } from '../summaries';
 import { keepScreenAwake } from '../wakeLock';
-import { Notation } from './GamePage';
 
 export function ReviewPage(props: { id: string; startPly?: number }) {
   const [game, setGame] = useState<SavedGame | null | undefined>(undefined);
@@ -163,8 +165,9 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
 }
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : v.toFixed(1));
-const moveLabel = (m: MoveReview) => `${m.moveNumber}${m.color === 'white' ? '.' : '...'} ${m.san}`;
-const kindOfMove = (m: MoveReview): MarkKind | null => kindOf(m.judgement, m.missedChance, m.playedWasBest);
+const moveLabel = (m: MoveReview) => `${m.moveNumber}${m.color === 'white' ? '.' : '…'} ${m.san}`;
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const CLASSES: MoveClass[] = ['book', 'best', 'good', 'inaccuracy', 'mistake', 'missed', 'blunder'];
 
 function namesFor(game: SavedGame, move: MoveReview): Names {
   if (game.myColor === move.color) return { mover: 'You', moverPossessive: 'your', opponent: 'your opponent' };
@@ -174,21 +177,39 @@ function namesFor(game: SavedGame, move: MoveReview): Names {
 }
 
 /** The factual one-line story of the game: the judged move that cost the most winning chance. */
-function verdictOf(report: GameReport, game: SavedGame): { label: string; text: string; ply: number | null } {
+function verdictOf(report: GameReport, game: SavedGame): string {
   const side = game.myColor;
   let k: MoveReview | null = null;
   for (const m of report.moves)
     if (m.judgement && (!side || m.color === side) && (!k || m.winBefore - m.winAfter > k.winBefore - k.winAfter)) k = m;
-  if (!k) return { label: 'Clean game', text: side ? 'No inaccuracies, mistakes or blunders by you in this game.' : 'No inaccuracies, mistakes or blunders in this game.', ply: null };
-  const who = side ? 'You' : k.color === 'white' ? 'White' : 'Black';
-  const your = side ? 'your' : `${who}'s`;
-  const before = Math.round(k.winBefore);
-  const after = Math.round(k.winAfter);
-  const text =
-    before >= 55
-      ? `${who} ${side ? 'were' : 'was'} better on move ${k.moveNumber}, until ${k.san} dropped ${your} winning chances to ${after}%.`
-      : `The biggest swing came on move ${k.moveNumber}: ${k.san} took ${your} winning chances from ${before}% to ${after}%.`;
-  return { label: 'Turning point', text, ply: k.ply };
+  if (!k) return side ? 'No inaccuracies, mistakes or blunders by you in this game.' : 'No inaccuracies, mistakes or blunders in this game.';
+  const your = side ? 'your' : `${k.color === 'white' ? 'White' : 'Black'}'s`;
+  return `The biggest swing was ${moveLabel(k)}, which took ${your} winning chance from ${Math.round(k.winBefore)}% to ${Math.round(k.winAfter)}%.`;
+}
+
+function headlineOf(game: SavedGame): string {
+  const outcome = outcomeOf(game);
+  const how = game.termination ? ` · ${game.termination}` : '';
+  if (outcome === 'won') return `You won${how}`;
+  if (outcome === 'lost') return `You lost${how}`;
+  if (outcome === 'draw') return `Draw${how}`;
+  if (game.result === '1-0') return `White won${how}`;
+  if (game.result === '0-1') return `Black won${how}`;
+  return `No result${how}`;
+}
+
+function Coach(props: { kind?: MarkKind | null; card: CoachCard; chip?: string; children?: ComponentChildren }) {
+  return (
+    <div class="coach">
+      <div class="ch">
+        {props.kind && <Mark kind={props.kind} size={24} />}
+        <b>{props.card.title}</b>
+        {props.chip && <span class="chip2">{props.chip}</span>}
+      </div>
+      {props.card.text && <p>{props.card.text}</p>}
+      {props.children}
+    </div>
+  );
 }
 
 function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: number }) {
@@ -201,26 +222,23 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
   useEffect(() => {
     void findOpening(game.moves).then(setOpening);
   }, [game.moves]);
-
   useEffect(() => window.scrollTo(0, 0), [ply === null]);
 
-  if (ply !== null) return <MoveScreen game={game} report={report} ply={ply} onPly={setPly} onClose={() => setPly(null)} />;
+  const bookPlies = opening?.plies ?? 0;
+  const classes = useMemo(() => report.moves.map((m) => classOf(m, bookPlies)), [report, bookPlies]);
+
+  if (ply !== null)
+    return <MoveScreen game={game} report={report} classes={classes} opening={opening} ply={ply} onPly={setPly} onClose={() => setPly(null)} />;
 
   const me: Color = game.myColor ?? 'white';
   const them: Color = me === 'white' ? 'black' : 'white';
   const meName = game.myColor ? 'You' : 'White';
   const themName = game.myColor ? opponentOf(game) : 'Black';
-  const v = verdictOf(report, game);
-  const ofSide = (c: Color) => report.moves.filter((m) => m.color === c);
-  const count = (c: Color, kind: MarkKind) =>
-    ofSide(c).filter((m) => (kind === 'best' ? m.playedWasBest : kind === 'missed' ? m.missedChance : kindOfMove(m) === kind && !!m.judgement)).length;
-  const firstForMe = report.moves.find((m) => (m.judgement || m.missedChance) && (!game.myColor || m.color === game.myColor));
-  const keyMoments = report.moves.filter(
-    (m) => m.judgement === 'Mistake' || m.judgement === 'Blunder' || m.missedChance || report.turningPoints.includes(m.ply),
-  );
+  const count = (c: Color, cls: MoveClass) => report.moves.filter((m, i) => m.color === c && classes[i] === cls).length;
   const phases = (['opening', 'middlegame', 'endgame'] as const).filter(
     (p) => report.phaseAccuracy[me][p] !== undefined || report.phaseAccuracy[them][p] !== undefined,
   );
+  const outcome = outcomeOf(game);
 
   async function exportPgn() {
     await shareOrDownload(`${safeFilename(`${game.date}_${game.white}_vs_${game.black}`)}.pgn`, toPgn(game), 'application/x-chess-pgn');
@@ -234,7 +252,7 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
             <Icon name="close" size={22} />
           </button>
         }
-        title="Review"
+        title="Game review"
         subtitle={`${versus(game)} · ${game.result === '*' ? 'no result' : game.result}`}
         right={
           <button class="icon-btn" onClick={exportPgn} aria-label="Export PGN">
@@ -243,175 +261,246 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
         }
       />
       <div class="pad">
-        <div class="label">{v.label}</div>
-        <p class="verdict">{v.text}</p>
-        <div class="accs">
-          <div>
-            <div class="n">{pct(report.accuracy[me])}</div>
-            <div class="l">
-              <span class={`pdot ${me}`} /> {meName} · accuracy
-            </div>
+        <div class="coach">
+          <div class="ch">
+            {(outcome === 'won' || outcome === 'lost' || outcome === 'draw') && <span class={`chip ${outcome}`}>{OUTCOME_WORD[outcome]}</span>}
+            <b>{headlineOf(game)}</b>
           </div>
-          <div>
-            <div class="n dim">{pct(report.accuracy[them])}</div>
-            <div class="l">
-              <span class={`pdot ${them}`} /> {themName} · accuracy
-            </div>
-          </div>
+          <p>{verdictOf(report, game)}</p>
         </div>
       </div>
       <EvalGraph report={report} onSelect={(p) => setPly(Math.max(1, p))} />
       <p class="muted pad small" style={{ marginTop: '6px' }}>
-        White's winning chances. Tap the graph to open that move.
+        White's winning chance over the game. Tap to open a move.
       </p>
 
       <div class="pad">
-        <table class="qtable">
+        <table class="sumtable">
           <thead>
             <tr>
               <th />
+              <th>
+                {meName}
+                <small>{me === 'white' ? 'White' : 'Black'}</small>
+              </th>
               <th />
-              <th>{meName}</th>
-              <th>{game.myColor ? 'Opp.' : themName}</th>
+              <th>
+                {themName}
+                <small>{them === 'white' ? 'White' : 'Black'}</small>
+              </th>
             </tr>
           </thead>
           <tbody>
-            {(['best', 'inaccuracy', 'mistake', 'blunder', 'missed'] as const).map((k) => (
+            <tr>
+              <td class="lb">Accuracy</td>
+              <td class="c">
+                <span class="box on">{pct(report.accuracy[me])}</span>
+              </td>
+              <td />
+              <td class="c">
+                <span class="box">{pct(report.accuracy[them])}</span>
+              </td>
+            </tr>
+            {CLASSES.map((k) => (
               <tr key={k}>
-                <td class="m">
+                <td class="lb">{CLASS_WORD[k]}</td>
+                <td class="c n" style={{ color: `var(--${k})` }}>
+                  {count(me, k)}
+                </td>
+                <td class="c">
                   <Mark kind={k} size={24} />
                 </td>
-                <td>{MARK_WORD[k]}</td>
-                <td class="n">{count(me, k)}</td>
-                <td class="n dim">{count(them, k)}</td>
+                <td class="c n" style={{ color: `var(--${k})` }}>
+                  {count(them, k)}
+                </td>
+              </tr>
+            ))}
+            {phases.map((p, i) => (
+              <tr key={p} class={i === 0 ? 'sep' : ''}>
+                <td class="lb">{cap(p)}</td>
+                <td class="c n">{pct(report.phaseAccuracy[me][p])}</td>
+                <td />
+                <td class="c n dim">{pct(report.phaseAccuracy[them][p])}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {opening && (
+          <p class="muted small" style={{ marginTop: '12px' }}>
+            Opening: <span style={{ color: 'var(--text)' }}>{opening.name}</span> ({opening.eco})
+          </p>
+        )}
         <p class="muted small" style={{ marginTop: '8px' }}>
-          Accuracy and marks use Lichess's exact formulas. "Missed chance" is our own rule: after the opponent's mistake or blunder, a move that gave back 10 or more
-          points of winning chance.
+          Accuracy, inaccuracies, mistakes and blunders use Lichess's exact formulas. Book means a known opening move. "Missed chance" is our own
+          rule: after the opponent's mistake, a move that gave back 10 or more points of winning chance.
         </p>
-
-        {(opening || phases.length > 0) && (
-          <>
-            <div class="section-head">
-              <h2>By phase</h2>
-            </div>
-            {opening && (
-              <p class="body-text">
-                {opening.name} <span class="muted">({opening.eco}), known theory until move {Math.ceil(opening.plies / 2)}.</span>
-              </p>
-            )}
-            {phases.length > 0 && (
-              <table class="qtable">
-                <tbody>
-                  {phases.map((p) => (
-                    <tr key={p}>
-                      <td>{p[0].toUpperCase() + p.slice(1)}</td>
-                      <td class="n">{pct(report.phaseAccuracy[me][p])}</td>
-                      <td class="n dim">{pct(report.phaseAccuracy[them][p])}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </>
-        )}
-
-        {keyMoments.length > 0 && (
-          <>
-            <div class="section-head">
-              <h2>Key moments</h2>
-            </div>
-            {keyMoments.map((m) => {
-              const kind = kindOfMove(m);
-              const tags = report.turningPoints.includes(m.ply) ? ['turning point'] : [];
-              return (
-                <button key={m.ply} class="row" onClick={() => setPly(m.ply)}>
-                  {kind && kind !== 'best' ? <Mark kind={kind} size={28} /> : <span class="mark" style={{ width: '28px', height: '28px', background: 'var(--raised-2)' }} />}
-                  <span class="main">
-                    <div class="t">
-                      {moveLabel(m)} <span class="muted small">{game.myColor ? (m.color === game.myColor ? '· you' : `· ${opponentOf(game)}`) : ''}</span>
-                    </div>
-                    <div class="s">
-                      Win chance {Math.round(m.winBefore)}% → {Math.round(m.winAfter)}%{tags.length ? ` · ${tags.join(', ')}` : ''}
-                    </div>
-                  </span>
-                  <span class="chev">
-                    <Icon name="chevron" size={18} />
-                  </span>
-                </button>
-              );
-            })}
-          </>
-        )}
       </div>
 
       <div class="sticky-cta no-tabs">
-        <button class="btn primary large" onClick={() => setPly(firstForMe?.ply ?? 1)}>
-          Review move by move
+        <button class="btn primary large" onClick={() => setPly(1)}>
+          Start review
         </button>
       </div>
     </div>
   );
 }
 
-function MoveScreen(props: { game: SavedGame; report: GameReport; ply: number; onPly: (p: number) => void; onClose: () => void }) {
+type Mode = 'move' | 'best' | 'threat' | 'retry';
+interface Tried {
+  san: string;
+  uci: string;
+  fen: string;
+  card: CoachCard;
+  kind: MarkKind | null;
+}
+
+function MoveScreen(props: {
+  game: SavedGame;
+  report: GameReport;
+  classes: MoveClass[];
+  opening: OpeningInfo | null;
+  ply: number;
+  onPly: (p: number) => void;
+  onClose: () => void;
+}) {
   const { game, report, ply } = props;
   const move = report.moves[ply - 1];
-  const [alt, setAlt] = useState<number | null>(null);
-  const [sheet, setSheet] = useState(false);
+  const cls = props.classes[ply - 1];
+  const [mode, setMode] = useState<Mode>('move');
+  const [tried, setTried] = useState<Tried | null>(null);
   const [orientation, setOrientation] = useState<'white' | 'black'>(game.myColor === 'black' ? 'black' : 'white');
-  useEffect(() => setAlt(null), [ply]);
+  useEffect(() => {
+    setMode('move');
+    setTried(null);
+  }, [ply]);
 
-  const kind = kindOfMove(move);
   const names = namesFor(game, move);
-  const card = useMemo<Explanation>(() => explainMove(move, names), [move]);
-  const judged = !!move.judgement || move.missedChance;
+  const explanation = useMemo(() => explainMove(move, names), [move]);
+  const threat = useMemo(() => {
+    const t = threatsAgainstSideToMove(move.fenBefore)[0];
+    const flipped = passTurn(move.fenBefore);
+    if (!t || !flipped) return null;
+    const played = new Chess(flipped).move(t.san);
+    return { ...t, from: played.from, to: played.to };
+  }, [move]);
+  const forkThreat = useMemo(() => (move.best && !move.playedWasBest ? forkThreatAfter(move.fenBefore, move.best.uci) : null), [move]);
 
-  const state = useMemo<BoardState>(() => {
-    const played: Arrow = { from: move.uci.slice(0, 2), to: move.uci.slice(2, 4), kind: 'played' };
-    if (alt !== null && move.alternatives[alt]) {
-      const a = move.alternatives[alt];
-      const arrows: Arrow[] = [{ from: a.uci.slice(0, 2), to: a.uci.slice(2, 4), kind: alt === 0 ? 'best' : 'alt' }];
-      if (a.uci !== move.uci) arrows.push(played);
-      return { fen: move.fenBefore, orientation, movableColor: null, dests: new Map(), check: new Chess(move.fenBefore).inCheck(), arrows };
+  const empty = { movableColor: null, dests: new Map() } as const;
+  let state: BoardState;
+  let card: CoachCard;
+  let kind: MarkKind | null = cls;
+  let score: Score = move.scoreAfter;
+  let marker: string | undefined = move.uci.slice(2, 4);
+  let extra: ComponentChildren = null;
+
+  if (mode === 'best' && move.best) {
+    const best = move.best;
+    const arrows: Arrow[] = [{ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), kind: 'best' }];
+    if (forkThreat) arrows.push({ from: best.uci.slice(2, 4), to: forkThreat.fork.square, kind: 'alt' });
+    state = { fen: move.fenBefore, orientation, ...empty, check: new Chess(move.fenBefore).inCheck(), arrows };
+    card = bestCard(move, explanation)!;
+    kind = 'best';
+    score = best.score;
+    marker = best.uci.slice(2, 4);
+    const others = move.alternatives.slice(1);
+    if (others.length)
+      extra = (
+        <div class="also">
+          Also good:{' '}
+          {others.map((a, i) => (
+            <span key={a.uci}>
+              {i > 0 && ' · '}
+              <b>{a.san}</b> {formatScore(a.score)}
+            </span>
+          ))}
+        </div>
+      );
+  } else if (mode === 'threat') {
+    state = {
+      fen: move.fenBefore,
+      orientation,
+      ...empty,
+      check: new Chess(move.fenBefore).inCheck(),
+      arrows: threat ? [{ from: threat.from, to: threat.to, kind: 'threat' }] : [],
+    };
+    const who = cap(names.opponent);
+    const was = names.opponent === 'you' ? 'were' : 'was';
+    card = threat
+      ? {
+          title: 'The threat',
+          text:
+            threat.kind === 'mate'
+              ? `Before ${move.san}, ${names.opponent} ${was} threatening checkmate with ${threat.san}.`
+              : `Before ${move.san}, ${names.opponent} ${was} threatening to take the ${{ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }[threat.target!.type]} on ${threat.target!.square} with ${threat.san}.`,
+        }
+      : { title: 'No direct threat', text: `${who} ${was} not threatening an immediate capture or checkmate before ${move.san}.` };
+    kind = null;
+    score = move.scoreBefore;
+    marker = undefined;
+  } else if (mode === 'retry') {
+    if (tried) {
+      const c = new Chess(tried.fen);
+      const last = c.history({ verbose: true }).at(-1);
+      state = { fen: tried.fen, orientation, ...empty, check: c.inCheck(), lastMove: last ? [last.from, last.to] : [tried.uci.slice(0, 2), tried.uci.slice(2, 4)] };
+      card = tried.card;
+      kind = tried.kind;
+      marker = tried.kind ? tried.uci.slice(2, 4) : undefined;
+    } else {
+      const c = new Chess(move.fenBefore);
+      state = { fen: move.fenBefore, orientation, movableColor: move.color, dests: legalDests(c), check: c.inCheck() };
+      card = { title: `Find a better move for ${move.color === 'white' ? 'White' : 'Black'}`, text: `Play a move on the board instead of ${move.san}.` };
+      kind = null;
+      marker = undefined;
     }
-    const arrows: Arrow[] = [];
-    if (judged && !move.playedWasBest && move.best) {
-      arrows.push(played, { from: move.best.uci.slice(0, 2), to: move.best.uci.slice(2, 4), kind: 'best' });
-    }
-    return {
+    score = move.scoreBefore;
+  } else {
+    state = {
       fen: move.fenAfter,
       orientation,
-      movableColor: null,
-      dests: new Map(),
+      ...empty,
       lastMove: [move.uci.slice(0, 2), move.uci.slice(2, 4)],
       check: new Chess(move.fenAfter).inCheck(),
-      arrows,
     };
-  }, [move, alt, orientation, judged]);
-
-  const isMine = (m: MoveReview) => !game.myColor || m.color === game.myColor;
-  const nextMistake = report.moves.find((m) => m.ply > ply && (m.judgement || m.missedChance) && isMine(m));
-  const white = report.whiteWin[alt !== null ? ply - 1 : ply] ?? 50;
-  const marks: Record<number, ComponentChildren> = {};
-  for (const m of report.moves) {
-    const k = kindOfMove(m);
-    if (k && k !== 'best') marks[m.ply] = <Mark kind={k} size={16} />;
+    card = coachCard(move, cls, names, explanation);
+    if (cls === 'book' && props.opening)
+      extra = (
+        <div class="op">
+          <b>{props.opening.name.split(': ').slice(1).join(': ') || props.opening.name}</b>
+          <span>
+            {props.opening.eco} · {props.opening.name.split(': ')[0]}
+          </span>
+        </div>
+      );
   }
 
-  const head = judged ? (move.judgement ? 'What went wrong' : 'Missed chance') : move.playedWasBest ? 'Best move' : 'Good move';
-  const summary =
-    card.whyBad ??
-    (move.missedChance && card.missed) ??
-    (move.playedWasBest
-      ? 'This was the engine’s top choice.'
-      : move.winBefore - move.winAfter >= 1
-        ? `${names.moverPossessive.charAt(0).toUpperCase()}${names.moverPossessive.slice(1)} winning chances went from ${Math.round(move.winBefore)}% to ${Math.round(move.winAfter)}%.`
-        : 'About as good as the engine’s choice.');
-  const hasMore = !!(card.whyBad || card.missed || card.threat || card.whyBetter || card.principle);
+  function tryMove(from: string, to: string) {
+    const c = new Chess(move.fenBefore);
+    let played;
+    try {
+      played = c.move({ from, to, promotion: 'q' });
+    } catch {
+      return;
+    }
+    const uci = played.from + played.to + (played.promotion ?? '');
+    const rank = move.alternatives.findIndex((a) => a.uci === uci);
+    const result: Tried =
+      rank === 0
+        ? { san: played.san, uci, fen: c.fen(), kind: 'best', card: { title: `Yes! ${played.san} is the best move`, text: 'That is the engine’s top choice here.' } }
+        : rank > 0
+          ? { san: played.san, uci, fen: c.fen(), kind: 'good', card: { title: `${played.san} is also good`, text: `One of the engine’s top 3 moves here. The best was ${move.best?.san}.` } }
+          : uci === move.uci
+            ? { san: played.san, uci, fen: c.fen(), kind: cls, card: { title: `${played.san} is the move played`, text: 'Try a different move.' } }
+            : { san: played.san, uci, fen: c.fen(), kind: null, card: { title: `${played.san} is not one of the top 3`, text: 'Tap Retry to try again, or Best to see the answer.' } };
+    setTried(result);
+  }
+
+  const toggle = (m: Mode) => {
+    setTried(null);
+    setMode(mode === m ? 'move' : m);
+  };
+  const white = winPercentFromScore(score);
+  const isLast = ply >= report.moves.length;
+  const who = game.myColor ? (move.color === game.myColor ? 'You' : opponentOf(game)) : move.color === 'white' ? 'White' : 'Black';
 
   return (
     <div class="screen with-toolbar">
@@ -421,151 +510,81 @@ function MoveScreen(props: { game: SavedGame; report: GameReport; ply: number; o
             <Icon name="back" size={24} stroke={2.2} />
           </button>
         }
-        title={`Move ${move.moveNumber} of ${Math.ceil(report.moves.length / 2)}`}
+        title={moveLabel(move)}
+        subtitle={`Played by ${who}`}
         right={
           <button class="icon-btn" onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')} aria-label="Flip board">
             <Icon name="flip" size={22} />
           </button>
         }
       />
-      <div class="movehead">
-        <span class="san">{moveLabel(move)}</span>
-        {kind && <Mark kind={kind} size={26} />}
-        {kind && kind !== 'best' && (
-          <span class="word" style={{ color: MARK_COLOR[kind] }}>
-            {MARK_WORD[kind]}
-          </span>
-        )}
-        <span class="wc">
-          {Math.round(move.winBefore)}% → {Math.round(move.winAfter)}%
-        </span>
+      <div class="hbar" aria-label={`White's winning chance ${Math.round(white)}%`}>
+        <div style={{ width: `${white}%` }} />
+        <span class={white < 12 ? 'dark' : ''}>{formatScore(score)}</span>
       </div>
-      <div class="board-row">
-        <div class={`evalbar${orientation === 'black' ? ' flip' : ''}`} aria-label={`White's winning chance ${Math.round(white)}%`}>
-          <div style={{ height: `${white}%` }} />
-        </div>
-        <ChessBoard
-          state={state}
-          marker={alt === null && kind ? { square: move.uci.slice(2, 4), node: <Mark kind={kind} size={26} /> } : undefined}
-        />
+      <div class="pad">
+        <Coach kind={kind} card={card} chip={mode === 'move' ? formatScore(move.scoreAfter) : mode === 'best' && move.best ? formatScore(move.best.score) : undefined}>
+          {extra}
+        </Coach>
       </div>
-
-      <div class="pad" style={{ marginTop: '16px' }}>
-        <div class="label" style={{ color: kind ? MARK_COLOR[kind] : undefined }}>
-          {head}
-        </div>
-        <p class="body-text" style={{ marginTop: '4px' }}>
-          {summary}
-        </p>
-        {hasMore && (
-          <button class="link-more" onClick={() => setSheet(true)}>
-            Read the full explanation <Icon name="chevron" size={15} stroke={2.2} />
-          </button>
-        )}
-
-        <div class="section-head">
-          <h2>{move.playedWasBest ? 'Top engine moves' : 'Better moves'}</h2>
-        </div>
-        {move.alternatives.map((a, i) => (
-          <button key={a.uci} class={`row alt-row${alt === i ? ' on' : ''}`} onClick={() => setAlt(alt === i ? null : i)}>
-            <span class="ev">{formatScore(a.score)}</span>
-            <span class="main">
-              <div class="t">
-                {a.san}
-                {i === 0 && <span class="best-word">Best</span>}
-                {a.uci === move.uci && <span class="best-word" style={{ color: 'var(--text-2)' }}>Played</span>}
-              </div>
-              <div class="s">{a.line.slice(0, 6).join(' ')}</div>
-            </span>
-            <span class="chev">{alt === i ? 'On board' : ''}</span>
-          </button>
-        ))}
-        <p class="muted small" style={{ marginTop: '6px' }}>
-          Tap a move to see it on the board. Scores are from White's side, in pawns.
-        </p>
-        {move.replyLine.length > 0 && !move.playedWasBest && (
-          <p class="muted small" style={{ marginTop: '10px' }}>
-            After {move.san}, the engine expects: {move.replyLine.slice(0, 6).join(' ')}
-          </p>
-        )}
-
-        <div class="section-head">
-          <h2>All moves</h2>
-        </div>
-      </div>
-      <Notation moves={game.moves} current={ply} onSelect={(p) => props.onPly(Math.max(1, p))} marks={marks} />
+      <ChessBoard
+        key={mode + (tried ? 't' : '')}
+        state={state}
+        onMove={mode === 'retry' && !tried ? tryMove : undefined}
+        marker={marker && kind ? { square: marker, node: <Mark kind={kind} size={28} /> } : undefined}
+      />
+      <MoveStrip report={report} classes={props.classes} ply={ply} onPly={props.onPly} />
 
       <div class="toolbar">
         <div class="inner">
-          <button class="tool" disabled={ply <= 1} onClick={() => props.onPly(ply - 1)}>
-            <Icon name="back" size={22} />
-            <span>Previous</span>
+          <button class={`tool${mode === 'retry' ? ' on' : ''}`} onClick={() => toggle('retry')}>
+            <Icon name="undo" size={22} />
+            <span>Retry</span>
           </button>
-          <button class="btn tinted" disabled={!nextMistake} onClick={() => nextMistake && props.onPly(nextMistake.ply)}>
-            {nextMistake ? 'Next mistake' : 'No more mistakes'}
+          <button class={`tool${mode === 'best' ? ' on' : ''}`} onClick={() => toggle('best')} disabled={!move.best}>
+            <Icon name="bulb" size={22} />
+            <span>Best</span>
           </button>
-          <button class="tool" disabled={ply >= report.moves.length} onClick={() => props.onPly(ply + 1)}>
-            <Icon name="chevron" size={22} />
-            <span>Next</span>
+          <button class={`tool${mode === 'threat' ? ' on' : ''}`} onClick={() => toggle('threat')}>
+            <Icon name="eye" size={22} />
+            <span>Threat</span>
+          </button>
+          <button class="btn primary next" onClick={() => (isLast ? props.onClose() : props.onPly(ply + 1))}>
+            {isLast ? 'Done' : 'Next'}
           </button>
         </div>
       </div>
+    </div>
+  );
+}
 
-      {sheet && (
-        <Sheet label="Explanation" onClose={() => setSheet(false)}>
-          <div class="head">
-            <span class="ttl">{moveLabel(move)}</span>
-            {kind && <Mark kind={kind} size={26} />}
-            {kind && <span class="word" style={{ color: MARK_COLOR[kind], fontWeight: 700 }}>{MARK_WORD[kind]}</span>}
-            <button class="text-btn" style={{ marginLeft: 'auto' }} onClick={() => setSheet(false)}>
-              Done
+/** All moves on one line with their symbols; the current one is kept in view. */
+function MoveStrip(props: { report: GameReport; classes: MoveClass[]; ply: number; onPly: (p: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current?.querySelector('.cur') as HTMLElement | null;
+    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth / 2 + el.offsetWidth / 2;
+  }, [props.ply]);
+  const n = props.report.moves.length;
+  return (
+    <div class="mstrip-wrap">
+      <button class="icon-btn" disabled={props.ply <= 1} onClick={() => props.onPly(props.ply - 1)} aria-label="Previous move">
+        <Icon name="back" size={20} />
+      </button>
+      <div class="mstrip" ref={ref}>
+        {props.report.moves.map((m, i) => (
+          <span key={m.ply}>
+            {m.color === 'white' && <i>{m.moveNumber}.</i>}
+            <button class={m.ply === props.ply ? 'cur' : ''} onClick={() => props.onPly(m.ply)}>
+              {props.classes[i] !== 'good' && <Mark kind={props.classes[i]} size={16} />}
+              {m.san}
             </button>
-          </div>
-          {card.whyBad && (
-            <div class="part">
-              <div class="label" style={{ color: kind ? MARK_COLOR[kind] : undefined }}>
-                What went wrong
-              </div>
-              <p class="body-text">{card.whyBad}</p>
-            </div>
-          )}
-          {card.missed && (
-            <div class="part">
-              <div class="label">{names.mover === 'You' ? 'What you missed' : 'What was missed'}</div>
-              <p class="body-text">{card.missed}</p>
-              {move.best && !move.playedWasBest && (
-                <button
-                  class="link-more"
-                  onClick={() => {
-                    setAlt(0);
-                    setSheet(false);
-                  }}
-                >
-                  Show on board <Icon name="chevron" size={15} stroke={2.2} />
-                </button>
-              )}
-            </div>
-          )}
-          {card.threat && (
-            <div class="part">
-              <div class="label">{names.mover === 'You' ? 'Their threat' : 'The threat'}</div>
-              <p class="body-text">{card.threat}</p>
-            </div>
-          )}
-          {card.whyBetter && (
-            <div class="part">
-              <div class="label">{move.best ? `Why ${move.best.san} works` : 'Why that is better'}</div>
-              <p class="body-text">{card.whyBetter}</p>
-            </div>
-          )}
-          {card.principle && (
-            <div class="part">
-              <div class="label brass">The principle · {card.principle.title}</div>
-              <p class="principle-text">{card.principle.text}</p>
-            </div>
-          )}
-        </Sheet>
-      )}
+          </span>
+        ))}
+      </div>
+      <button class="icon-btn" disabled={props.ply >= n} onClick={() => props.onPly(props.ply + 1)} aria-label="Next move">
+        <Icon name="chevron" size={20} />
+      </button>
     </div>
   );
 }

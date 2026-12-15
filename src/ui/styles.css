@@ -16,6 +16,8 @@
   --blunder: #f26b55;
   --missed: #d88ad0;
   --draw: #8c8578;
+  --book: #b89a6a;
+  --good: #8fb08a;
   --serif: 'Newsreader', 'New York', ui-serif, Georgia, serif;
   --sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --safe-top: env(safe-area-inset-top);
@@ -267,3 +269,41 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .credits { padding-left: 18px; }
 .credits li { margin-bottom: 6px; color: var(--text-2); }
 .progress { font-weight: 700; color: var(--brass); }
+
+/* Move-by-move review (coach card, eval bar, move strip) */
+.coach { background: #1f1c18; border-radius: 14px; padding: 13px 15px 14px; margin-bottom: 12px; }
+.coach .ch { display: flex; align-items: center; gap: 9px; }
+.coach .ch b { font-size: 17px; font-weight: 800; line-height: 1.25; }
+.coach .ch .chip { width: auto; padding: 4px 8px; }
+.chip2 { margin-left: auto; font-weight: 800; font-size: 13px; background: #2e2a24; padding: 3px 8px; border-radius: 6px; color: #d8d1c3; white-space: nowrap; }
+.coach p { font-size: 15.5px; line-height: 1.42; margin-top: 6px; color: #e4ddcf; }
+.also { margin-top: 9px; padding-top: 9px; border-top: 0.5px solid var(--line); font-size: 13.5px; color: var(--text-2); }
+.also b { color: var(--text); }
+.op { margin-top: 9px; padding: 9px 11px; background: var(--raised); border-radius: 9px; }
+.op b { display: block; font-size: 14.5px; }
+.op span { font-size: 12.5px; color: var(--text-2); }
+.hbar { height: 22px; margin: 0 0 12px; background: var(--raised); position: relative; }
+.hbar div { height: 100%; background: #e6dfd0; transition: width 250ms ease-out; }
+.hbar span { position: absolute; left: 8px; top: 3px; font-weight: 800; font-size: 12px; color: var(--bg); }
+.hbar span.dark { color: var(--text); }
+.mstrip-wrap { display: flex; align-items: center; border-bottom: 0.5px solid var(--line); }
+.mstrip-wrap .icon-btn { color: var(--text-3); min-width: 36px; }
+.mstrip { flex: 1; display: flex; align-items: center; overflow-x: auto; white-space: nowrap; padding: 10px 0; scrollbar-width: none; font-size: 15px; }
+.mstrip::-webkit-scrollbar { display: none; }
+.mstrip > span { display: inline-flex; align-items: center; }
+.mstrip i { font-style: normal; color: var(--text-3); margin: 0 2px 0 8px; }
+.mstrip button { background: none; border: 0; color: var(--text); font-weight: 700; font-size: 15px; display: inline-flex; gap: 4px; align-items: center; padding: 3px 5px; border-radius: 6px; cursor: pointer; }
+.mstrip button.cur { background: var(--brass); color: var(--on-brass); }
+.tool.on, .tool.on span { color: var(--brass); }
+.toolbar .btn.next { min-width: 120px; min-height: 48px; font-size: 17px; border-radius: 13px; }
+.sumtable { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.sumtable th { font-size: 14px; font-weight: 800; text-align: center; padding-bottom: 6px; line-height: 1.2; }
+.sumtable th small { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.sumtable td { height: 38px; font-size: 15.5px; }
+.sumtable .lb { color: #d8d1c3; font-weight: 600; }
+.sumtable .c { text-align: center; width: 72px; }
+.sumtable .n { font-weight: 800; font-size: 17px; }
+.sumtable .n.dim { color: var(--text-2); }
+.sumtable tr.sep td { border-top: 0.5px solid var(--line); }
+.box { display: inline-block; width: 66px; text-align: center; padding: 4px 0; border-radius: 8px; background: var(--raised); font-family: var(--serif); font-size: 22px; }
+.box.on { background: #e6dfd0; color: var(--bg); }

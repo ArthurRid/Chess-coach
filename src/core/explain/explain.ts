@@ -4,6 +4,7 @@
  * learn. Every sentence comes from a fact checked on the board or in the
  * engine's line; when no fact applies, the sentence is left out.
  */
+import { Chess } from 'chess.js';
 import type { MoveReview } from '../review/report';
 import {
   NAME,
@@ -12,6 +13,7 @@ import {
   forkAfter,
   moveFeatures,
   other,
+  passTurn,
   playLine,
   threatsAgainstSideToMove,
   type PieceType,
@@ -24,6 +26,8 @@ export interface Explanation {
   missed?: string;
   threat?: string;
   whyBetter?: string;
+  /** A short fact about what the best move threatens, e.g. a fork on the next move. */
+  bestThreat?: string;
   principle?: { id: PrincipleId; title: string; text: string };
 }
 
@@ -72,8 +76,19 @@ export function explainMove(m: MoveReview, names: Names): Explanation {
       result.whyBad += ` ${reply.sans[0]} is a fork: it attacks ${fork.targets.map((t) => `${the(t.type)} on ${t.square}`).join(' and ')} at once.`;
       principleVotes.unshift('forks');
     }
-  } else if (m.winBefore - m.winAfter >= 5) {
-    result.whyBad = `${m.san} doesn't lose material straight away, but it lets ${names.opponent} improve: ${cap(names.moverPossessive)} winning chances drop from ${Math.round(m.winBefore)}% to ${Math.round(m.winAfter)}%. The engine's line: ${line(reply.sans)}.`;
+  } else if (m.winBefore - m.winAfter >= 5 && reply.sans[0]) {
+    // No material is lost at once: say what the opponent's best reply does, in board facts.
+    const replyFacts = m.replyUci[0] ? moveFeatures(m.fenAfter, m.replyUci[0]) : null;
+    const target = replyFacts?.fork
+      ? ` and attack ${replyFacts.fork.targets.map((t) => `${the(t.type)} on ${t.square}`).join(' and ')} at once`
+      : replyFacts?.attacks[0]
+        ? ` and attack ${the(replyFacts.attacks[0].type)} on ${replyFacts.attacks[0].square}`
+        : replyFacts?.check
+          ? ' with check'
+          : '';
+    result.whyBad = target
+      ? `After ${m.san}, ${names.opponent} can play ${reply.sans[0]}${target}.`
+      : `${m.san} gives ${names.opponent} the better game. The engine expects ${line(reply.sans, 4)}.`;
   }
 
   // 2. What the opponent was threatening before the move, and whether the move dealt with it.
@@ -108,6 +123,11 @@ export function explainMove(m: MoveReview, names: Names): Explanation {
 
     // 4. Why the better move is better.
     const reasons: string[] = [];
+    const threat = forkThreatAfter(m.fenBefore, best.uci);
+    if (threat && !bestFacts?.fork) {
+      result.bestThreat = `${best.san} threatens ${threat.san}, attacking ${threat.fork.targets.map((t) => `${the(t.type)} on ${t.square}`).join(' and ')} at the same time.`;
+      reasons.push(`it threatens ${threat.san}, a fork of ${threat.fork.targets.map((t) => the(t.type)).join(' and ')}`);
+    }
     if (bestFacts) {
       if (bestFacts.fork) {
         reasons.push(
@@ -144,6 +164,30 @@ export function explainMove(m: MoveReview, names: Names): Explanation {
   const id = principleVotes[0];
   result.principle = { id, ...PRINCIPLES[id] };
   return result;
+}
+
+/**
+ * After `uci`, could the same side play a fork on its next move if the opponent
+ * did nothing? Only forks that hit the king or a piece worth more than the
+ * forking piece count, and only on a square the opponent does not defend.
+ */
+export function forkThreatAfter(fen: string, uci: string): { san: string; fork: NonNullable<ReturnType<typeof forkAfter>> } | null {
+  const chess = new Chess(fen);
+  try {
+    chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  } catch {
+    return null;
+  }
+  const again = passTurn(chess.fen());
+  if (!again) return null;
+  const board = new Chess(again);
+  const side = board.turn();
+  for (const move of board.moves({ verbose: true })) {
+    if (board.attackers(move.to, side === 'w' ? 'b' : 'w').length > 0) continue;
+    const fork = forkAfter(again, move.from + move.to + (move.promotion ?? ''));
+    if (fork && fork.targets.some((t) => t.type === 'k' || pieceValue(t.type) > pieceValue(fork.piece))) return { san: move.san, fork };
+  }
+  return null;
 }
 
 /** Value in pawns of a piece type, exported for tests. */
