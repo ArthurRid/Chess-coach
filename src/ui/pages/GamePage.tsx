@@ -1,41 +1,84 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
 import { ChessBoard } from '../../board/ChessBoard';
 import { boardStateFor } from '../../board/legal';
 import type { Square } from '../../board/types';
 import { automaticEnding, replay, toPgn, type GameResult, type SavedGame } from '../../core/game/model';
+import { Icon } from '../components/Icon';
+import { NavBar } from '../components/NavBar';
+import { Sheet } from '../components/Sheet';
 import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
+import { dayLabel, ENGINE_ID, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
+import { isComplete, isUsable, type StoredAnalysis } from '../../core/review/analysis';
 
 type SaveState = 'saved' | 'saving' | 'failed';
 
+const START: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+// U+FE0E asks iOS to draw these as text, not emoji.
+const GLYPH: Record<string, string> = { p: '♟︎', n: '♞︎', b: '♝︎', r: '♜︎', q: '♛︎' };
+
+/** Pieces each side has taken, and the material balance, from the board in a FEN. */
+function captured(fen: string) {
+  const board = fen.split(' ')[0];
+  const count: Record<'w' | 'b', Record<string, number>> = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+  for (const ch of board) {
+    const t = ch.toLowerCase();
+    if (!(t in START)) continue;
+    count[ch === t ? 'b' : 'w'][t]++;
+  }
+  const took = (side: 'w' | 'b') => {
+    const other = side === 'w' ? 'b' : 'w';
+    let text = '';
+    let value = 0;
+    for (const t of ['q', 'r', 'b', 'n', 'p']) {
+      const n = Math.max(0, START[t] - count[other][t]);
+      text += GLYPH[t].repeat(n);
+      value += n * VALUE[t];
+    }
+    return { text, value };
+  };
+  const w = took('w');
+  const b = took('b');
+  return { white: { text: w.text, lead: w.value - b.value }, black: { text: b.text, lead: b.value - w.value } };
+}
+
 export function GamePage(props: { id: string }) {
   const [game, setGame] = useState<SavedGame | null | undefined>(undefined);
+  const [analysed, setAnalysed] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   /** Ply being viewed, or null for the current position. */
   const [viewPly, setViewPly] = useState<number | null>(null);
   const [promotion, setPromotion] = useState<{ from: Square; to: Square } | null>(null);
-  const [ending, setEnding] = useState(false);
+  const [sheet, setSheet] = useState<'finish' | 'more' | null>(null);
 
   useEffect(() => {
-    void getStore()
-      .then((s) => s.get(props.id))
-      .then((g) => {
-        setGame(g ?? null);
-        if (g?.myColor === 'black') setOrientation('black');
-      });
+    void (async () => {
+      const store = await getStore();
+      const g = await store.get(props.id);
+      setGame(g ?? null);
+      if (g?.myColor === 'black') setOrientation('black');
+      if (g) {
+        const a = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
+        setAnalysed(isUsable(a, g.moves, ENGINE_ID) && isComplete(a!));
+      }
+    })();
   }, [props.id]);
 
   const chess = useMemo(() => (game ? replay(game) : new Chess()), [game]);
 
-  if (game === undefined) return <section class="card">Loading…</section>;
+  if (game === undefined) return <div class="screen" />;
   if (game === null)
     return (
-      <section class="card">
-        <p>This game could not be found.</p>
-        <a href="#/">Back to your games</a>
-      </section>
+      <div class="screen">
+        <div class="empty-state">
+          <h3>Game not found</h3>
+          <a href="#/games">Back to your games</a>
+        </div>
+      </div>
     );
 
   async function persist(next: SavedGame) {
@@ -68,22 +111,25 @@ export function GamePage(props: { id: string }) {
 
   function undo() {
     if (game!.moves.length === 0) return;
+    setViewPly(null);
     void persist({ ...game!, moves: game!.moves.slice(0, -1), finished: false, result: '*', termination: undefined });
   }
 
   function finish(result: GameResult, termination: string) {
-    setEnding(false);
+    setSheet(null);
+    setViewPly(null);
     void persist({ ...game!, finished: true, result, termination });
   }
 
   async function exportPgn() {
+    setSheet(null);
     await shareOrDownload(`${safeFilename(`${game!.date}_${game!.white}_vs_${game!.black}`)}.pgn`, toPgn(game!), 'application/x-chess-pgn');
   }
 
   async function moveToBin() {
     if (!confirm('Move this game to the bin? You can restore it for 30 days.')) return;
     await (await getStore()).moveToBin(game!.id);
-    window.location.hash = '#/';
+    window.location.hash = '#/games';
   }
 
   const total = game.moves.length;
@@ -91,160 +137,280 @@ export function GamePage(props: { id: string }) {
   const viewing = viewPly !== null && viewPly < total;
   const shown = viewing ? replay({ moves: game.moves.slice(0, shownPly) }) : chess;
   const state = boardStateFor(shown, orientation, !viewing && !game.finished);
+  const go = (ply: number) => setViewPly(ply >= total ? null : Math.max(0, ply));
 
-  return (
-    <>
-      <section class="card game-head">
-        <div>
-          <strong>{game.white}</strong> vs <strong>{game.black}</strong>
-          <div class="muted">
-            {game.finished ? `${game.result}${game.termination ? ` · ${game.termination}` : ''}` : chess.turn() === 'w' ? 'White to move' : 'Black to move'}
-          </div>
-        </div>
-        <SaveBadge state={saveState} />
-      </section>
+  const saveText =
+    saveState === 'saved' ? (
+      <span class="saved">
+        <Icon name="check" size={12} stroke={2.6} /> Saved
+      </span>
+    ) : saveState === 'saving' ? (
+      <span class="saving">Saving…</span>
+    ) : (
+      <span class="not-saved">Not saved</span>
+    );
 
-      {saveState === 'failed' && (
-        <p class="error card">
-          The last move could not be saved. Don't close the app: tap "Export PGN" now so nothing is lost.
-        </p>
-      )}
+  const failedBanner = saveState === 'failed' && (
+    <p class="notice warn pad">The last move could not be saved. Don't close the app: open ⋯ and export the PGN now so nothing is lost.</p>
+  );
 
-      <ChessBoard state={state} onMove={(f, t) => play(f, t)} />
-
-      {promotion && (
-        <div class="card promotion">
-          <span>Promote to:</span>
-          {(
-            [
-              ['q', 'Queen'],
-              ['r', 'Rook'],
-              ['b', 'Bishop'],
-              ['n', 'Knight'],
-            ] as const
-          ).map(([p, label]) => (
-            <button key={p} class="button" onClick={() => play(promotion.from, promotion.to, p)}>
-              {label}
-            </button>
-          ))}
-          <button class="button" onClick={() => setPromotion(null)}>
-            Cancel
-          </button>
-        </div>
-      )}
-
-      <div class="nav-row">
-        <button class="button" disabled={shownPly === 0} onClick={() => setViewPly(0)} aria-label="First position">
-          |◀
+  const moreSheet = sheet === 'more' && (
+    <Sheet label="Game options" onClose={() => setSheet(null)}>
+      <div class="head">
+        <span class="ttl">{versus(game)}</span>
+      </div>
+      <p class="muted">
+        {game.date.replace(/\./g, '-')} · {total} half-moves
+      </p>
+      <div class="stack">
+        <button class="btn" onClick={exportPgn}>
+          <Icon name="share" size={18} /> Export PGN
         </button>
-        <button class="button" disabled={shownPly === 0} onClick={() => setViewPly(shownPly - 1)} aria-label="Previous move">
-          ◀
+        <button class="btn danger" onClick={moveToBin}>
+          Move to bin
         </button>
-        <button class="button" disabled={!viewing} onClick={() => setViewPly(shownPly + 1 >= total ? null : shownPly + 1)} aria-label="Next move">
-          ▶
-        </button>
-        <button class="button" disabled={!viewing} onClick={() => setViewPly(null)} aria-label="Current position">
-          ▶|
-        </button>
-        <button class="button" onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}>
-          Flip
+        <button class="btn" onClick={() => setSheet(null)}>
+          Cancel
         </button>
       </div>
-      {viewing && <p class="notice">Looking at an earlier position. Tap ▶| to go back and keep playing.</p>}
+    </Sheet>
+  );
 
-      <section class="card">
-        <MoveList moves={game.moves} current={shownPly} onSelect={(ply) => setViewPly(ply >= total ? null : ply)} />
-      </section>
-
-      <section class="card">
-        {ending ? (
-          <EndGameChoices game={game} onChoose={finish} onCancel={() => setEnding(false)} />
-        ) : (
-          <div class="button-row">
-            {game.finished ? (
-              <a class="button primary" href={`#/review/${game.id}`}>
-                Review this game
+  if (game.finished) {
+    const outcome = outcomeOf(game);
+    const sub = [outcome === 'other' ? null : OUTCOME_WORD[outcome], game.result === '*' ? 'No result' : game.result, dayLabel(game.createdAt)]
+      .filter(Boolean)
+      .join(' · ');
+    return (
+      <div class="screen with-toolbar">
+        <NavBar
+          left={
+            <a class="icon-btn brass" href="#/games">
+              <Icon name="back" size={22} stroke={2.2} />
+              Games
+            </a>
+          }
+          title={versus(game)}
+          subtitle={sub}
+          right={
+            <button class="icon-btn" onClick={() => setSheet('more')} aria-label="Game options">
+              <Icon name="more" size={24} />
+            </button>
+          }
+        />
+        {failedBanner}
+        <ChessBoard state={state} />
+        <div class="mnav">
+          <button class="icon-btn" disabled={shownPly === 0} onClick={() => go(0)} aria-label="First position">
+            <Icon name="first" size={22} />
+          </button>
+          <button class="icon-btn" disabled={shownPly === 0} onClick={() => go(shownPly - 1)} aria-label="Previous move">
+            <Icon name="back" size={22} />
+          </button>
+          <div class="current">{shownPly === 0 ? 'Start' : `${Math.ceil(shownPly / 2)}.${shownPly % 2 === 0 ? '..' : ''} ${game.moves[shownPly - 1]}`}</div>
+          <button class="icon-btn" disabled={!viewing} onClick={() => go(shownPly + 1)} aria-label="Next move">
+            <Icon name="chevron" size={22} />
+          </button>
+          <button class="icon-btn" disabled={!viewing} onClick={() => go(total)} aria-label="Last move">
+            <Icon name="last" size={22} />
+          </button>
+        </div>
+        <Notation moves={game.moves} current={shownPly} onSelect={go} />
+        {game.termination && <p class="muted pad" style={{ marginTop: '12px' }}>{game.termination}</p>}
+        <div class="toolbar">
+          <div class="inner">
+            <button class="text-btn" onClick={exportPgn}>
+              <Icon name="share" size={20} /> Export PGN
+            </button>
+            {total > 0 && (
+              <a class="btn primary" href={`#/review/${game.id}`}>
+                {analysed ? 'Open review' : 'Analyse game'}
               </a>
-            ) : (
-              <button class="button primary" onClick={() => setEnding(true)}>
-                End game
-              </button>
             )}
-            <button class="button" disabled={total === 0 || viewing} onClick={undo}>
-              Undo last move
-            </button>
-            <button class="button" onClick={exportPgn}>
-              Export PGN
-            </button>
-            <button class="button" onClick={moveToBin}>
-              Delete
+          </div>
+        </div>
+        {moreSheet}
+      </div>
+    );
+  }
+
+  const cap = captured(shown.fen());
+  const top = orientation === 'white' ? 'black' : 'white';
+  const bottom = orientation;
+  const nameOf = (c: 'white' | 'black') => (game.myColor === c ? 'You' : c === 'white' ? game.white : game.black);
+  const playerRow = (c: 'white' | 'black') => (
+    <div class="player">
+      <span class={`pdot ${c}`} />
+      {nameOf(c)}
+      <span class="captured">
+        {cap[c].text}
+        {cap[c].lead > 0 ? ` +${cap[c].lead}` : ''}
+      </span>
+    </div>
+  );
+
+  return (
+    <div class="screen with-toolbar">
+      <NavBar
+        left={
+          <a class="icon-btn" href="#/" aria-label="Close">
+            <Icon name="close" size={22} />
+          </a>
+        }
+        title={versus(game)}
+        subtitle={
+          <>
+            {total === 0 ? 'Ready' : `Move ${Math.floor(total / 2) + 1}`} · {saveText}
+          </>
+        }
+        right={
+          <button class="icon-btn brass" onClick={() => setSheet('finish')}>
+            Finish
+          </button>
+        }
+      />
+      {failedBanner}
+      {playerRow(top)}
+      <ChessBoard state={state} onMove={(f, t) => play(f, t)} />
+      {playerRow(bottom)}
+      <MoveStrip moves={game.moves} current={shownPly} onSelect={go} />
+      {viewing ? (
+        <div class="viewing">
+          <span>Looking at an earlier position.</span>
+          <button class="text-btn" onClick={() => go(total)}>
+            Back to the game
+          </button>
+        </div>
+      ) : (
+        total === 0 && <p class="muted pad" style={{ marginTop: '10px' }}>Tap a piece, then the square it moves to. Or drag it.</p>
+      )}
+
+      <div class="toolbar">
+        <div class="inner">
+          <button class="tool" disabled={total === 0 || viewing} onClick={undo}>
+            <Icon name="undo" size={22} />
+            <span>Undo</span>
+          </button>
+          <button class="tool" disabled={shownPly === 0} onClick={() => go(shownPly - 1)} aria-label="Previous move">
+            <Icon name="back" size={22} />
+            <span>Back</span>
+          </button>
+          <button class="tool" disabled={!viewing} onClick={() => go(shownPly + 1)} aria-label="Next move">
+            <Icon name="chevron" size={22} />
+            <span>Forward</span>
+          </button>
+          <button class="tool" onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}>
+            <Icon name="flip" size={22} />
+            <span>Flip</span>
+          </button>
+          <button class="tool" onClick={() => setSheet('more')}>
+            <Icon name="more" size={22} />
+            <span>More</span>
+          </button>
+        </div>
+      </div>
+
+      {promotion && (
+        <Sheet label="Promote to" onClose={() => setPromotion(null)}>
+          <div class="head">
+            <span class="ttl">Promote to</span>
+          </div>
+          <div class="stack">
+            {(
+              [
+                ['q', 'Queen'],
+                ['r', 'Rook'],
+                ['b', 'Bishop'],
+                ['n', 'Knight'],
+              ] as const
+            ).map(([p, label]) => (
+              <button key={p} class="btn" onClick={() => play(promotion.from, promotion.to, p)}>
+                {GLYPH[p]} {label}
+              </button>
+            ))}
+            <button class="btn" onClick={() => setPromotion(null)}>
+              Cancel
             </button>
           </div>
-        )}
-      </section>
-    </>
+        </Sheet>
+      )}
+      {sheet === 'finish' && <EndGameSheet game={game} onChoose={finish} onCancel={() => setSheet(null)} />}
+      {moreSheet}
+    </div>
   );
 }
 
-function SaveBadge(props: { state: SaveState }) {
-  const text = { saved: 'Saved', saving: 'Saving…', failed: 'Not saved' }[props.state];
-  return <span class={`badge ${props.state}`}>{text}</span>;
-}
-
-export function MoveList(props: { moves: string[]; current: number; onSelect: (ply: number) => void; marks?: Record<number, string> }) {
-  if (props.moves.length === 0) return <p class="muted">No moves yet. Make the first move on the board.</p>;
-  const rows: Array<[number, string, string | undefined]> = [];
-  for (let i = 0; i < props.moves.length; i += 2) rows.push([i / 2 + 1, props.moves[i], props.moves[i + 1]]);
-  const cell = (ply: number, san: string | undefined) =>
-    san ? (
-      <button class={`move ${props.current === ply ? 'current' : ''}`} onClick={() => props.onSelect(ply)}>
-        {san}
-        {props.marks?.[ply] ?? ''}
-      </button>
-    ) : (
-      <span />
-    );
+/** One line of moves that scrolls sideways and keeps the current move in view. */
+function MoveStrip(props: { moves: string[]; current: number; onSelect: (ply: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current?.querySelector('.current') as HTMLElement | null;
+    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth + el.offsetWidth + 40;
+    else if (ref.current) ref.current.scrollLeft = ref.current.scrollWidth;
+  }, [props.current, props.moves.length]);
+  if (props.moves.length === 0) return <div class="strip"><span class="empty">No moves yet</span></div>;
   return (
-    <ol class="moves">
-      {rows.map(([n, w, b]) => (
-        <li key={n}>
-          <span class="num">{n}.</span>
-          {cell(2 * n - 1, w)}
-          {cell(2 * n, b)}
-        </li>
-      ))}
-    </ol>
+    <div class="strip" ref={ref}>
+      {props.moves.map((san, i) => {
+        const ply = i + 1;
+        return (
+          <button key={ply} class={props.current === ply ? 'current' : ''} onClick={() => props.onSelect(ply)}>
+            {i % 2 === 0 && <i>{i / 2 + 1}.</i>}
+            {san}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-function EndGameChoices(props: { game: SavedGame; onChoose: (r: GameResult, t: string) => void; onCancel: () => void }) {
+/** All moves as flowing text, the way a scoresheet reads. `marks` adds a symbol after a move. */
+export function Notation(props: { moves: string[]; current: number; onSelect: (ply: number) => void; marks?: Record<number, ComponentChildren> }) {
+  if (props.moves.length === 0) return <p class="muted pad">No moves.</p>;
+  return (
+    <div class="notation">
+      {props.moves.map((san, i) => {
+        const ply = i + 1;
+        return (
+          <span key={ply}>
+            {i % 2 === 0 && <i>{i / 2 + 1}.</i>}
+            <button class={props.current === ply ? 'current' : ''} onClick={() => props.onSelect(ply)}>
+              {san}
+            </button>
+            {props.marks?.[ply]}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function EndGameSheet(props: { game: SavedGame; onChoose: (r: GameResult, t: string) => void; onCancel: () => void }) {
   const { white, black } = props.game;
+  const choices: Array<[GameResult, string, string]> = [
+    ['0-1', `${white} resigned`, `${white} (White) resigned`],
+    ['1-0', `${black} resigned`, `${black} (Black) resigned`],
+    ['1/2-1/2', 'Draw agreed', 'Draw agreed'],
+    ['1-0', 'White won on time', 'White won on time'],
+    ['0-1', 'Black won on time', 'Black won on time'],
+    ['*', 'Stopped', 'Stopped without a result'],
+  ];
   return (
-    <div>
-      <p>How did the game end?</p>
-      <div class="button-row vertical">
-        <button class="button" onClick={() => props.onChoose('0-1', `${white} resigned`)}>
-          {white} (White) resigned
-        </button>
-        <button class="button" onClick={() => props.onChoose('1-0', `${black} resigned`)}>
-          {black} (Black) resigned
-        </button>
-        <button class="button" onClick={() => props.onChoose('1/2-1/2', 'Draw agreed')}>
-          Draw agreed
-        </button>
-        <button class="button" onClick={() => props.onChoose('1-0', 'White won on time')}>
-          White won on time
-        </button>
-        <button class="button" onClick={() => props.onChoose('0-1', 'Black won on time')}>
-          Black won on time
-        </button>
-        <button class="button" onClick={() => props.onChoose('*', 'Stopped')}>
-          Stopped without a result
-        </button>
-        <button class="button" onClick={props.onCancel}>
+    <Sheet label="How did the game end?" onClose={props.onCancel}>
+      <div class="head">
+        <span class="ttl">How did the game end?</span>
+      </div>
+      <p class="muted">Checkmate, stalemate and draws by the rules are recorded automatically.</p>
+      <div class="stack">
+        {choices.map(([r, t, label]) => (
+          <button key={label} class="btn" onClick={() => props.onChoose(r, t)}>
+            {label}
+          </button>
+        ))}
+        <button class="btn tinted" onClick={props.onCancel}>
           Keep playing
         </button>
       </div>
-    </div>
+    </Sheet>
   );
 }

@@ -1,0 +1,60 @@
+/** Line icons drawn for Chess Coach (24 x 24 grid, round caps). */
+const PATHS = {
+  home: <path d="M3.5 10.2 12 3.5l8.5 6.7V20a.5.5 0 0 1-.5.5h-5v-6h-6v6H4a.5.5 0 0 1-.5-.5z" />,
+  games: (
+    <>
+      <rect x="4" y="3.5" width="16" height="17" rx="2.5" />
+      <path d="M8 8.5h8M8 12h8M8 15.5h5" />
+    </>
+  ),
+  progress: <path d="M4 20.5h16M7 17v-5M12 17V6.5M17 17v-8" />,
+  more: (
+    <>
+      <circle cx="5.5" cy="12" r="1.3" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.3" fill="currentColor" />
+      <circle cx="18.5" cy="12" r="1.3" fill="currentColor" />
+    </>
+  ),
+  chevron: <path d="M9.5 5.5 16 12l-6.5 6.5" />,
+  back: <path d="M14.5 5.5 8 12l6.5 6.5" />,
+  first: <path d="M17.5 5.5 11 12l6.5 6.5M7 5.5v13" />,
+  last: <path d="M6.5 5.5 13 12l-6.5 6.5M17 5.5v13" />,
+  close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  check: <path d="M5 12.5l4.3 4.3L19 7" />,
+  share: (
+    <>
+      <path d="M12 3.5v11M8 7.5l4-4 4 4" />
+      <path d="M7 10.5H5.5v10h13v-10H17" />
+    </>
+  ),
+  undo: (
+    <>
+      <path d="M9 14.5 4.5 10 9 5.5" />
+      <path d="M4.5 10h10a5 5 0 0 1 0 10H12" />
+    </>
+  ),
+  flip: <path d="M7.5 4v16M4.5 17l3 3 3-3M16.5 20V4M13.5 7l3-3 3 3" />,
+  alert: <path d="M12 3.5 21 19.5H3zM12 9.5v4.5M12 16.8v.2" />,
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon(props: { name: IconName; size?: number; stroke?: number }) {
+  const size = props.size ?? 24;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width={props.stroke ?? 1.9}
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      {PATHS[props.name]}
+    </svg>
+  );
+}

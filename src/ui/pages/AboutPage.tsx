@@ -1,3 +1,5 @@
+import { SubPage } from '../components/SubPage';
+
 const CREDITS = [
   { name: 'Stockfish', what: 'Chess engine', licence: 'GPL-3.0', url: 'https://github.com/official-stockfish/Stockfish' },
   { name: 'Stockfish.js', what: 'Stockfish compiled for the browser (19, lite single-threaded)', licence: 'GPL-3.0', url: 'https://github.com/nmrugg/stockfish.js' },
@@ -7,13 +9,15 @@ const CREDITS = [
   { name: 'scalachess', what: 'Winning-chance formula and game-phase rules, rewritten in TypeScript', licence: 'MIT', url: 'https://github.com/lichess-org/scalachess' },
   { name: 'Lichess chess-openings', what: 'Opening names', licence: 'CC0', url: 'https://github.com/lichess-org/chess-openings' },
   { name: 'Preact', what: 'User interface', licence: 'MIT', url: 'https://github.com/preactjs/preact' },
+  { name: 'Manrope', what: 'Interface typeface', licence: 'OFL-1.1', url: 'https://github.com/googlefonts/manrope' },
+  { name: 'Newsreader', what: 'Headline typeface', licence: 'OFL-1.1', url: 'https://github.com/productiontype/Newsreader' },
+  { name: 'Fontsource', what: 'Packaging of the two typefaces', licence: 'MIT', url: 'https://github.com/fontsource/font-files' },
   { name: 'idb', what: 'Saving games on the phone', licence: 'ISC', url: 'https://github.com/jakearchibald/idb' },
 ];
 
 export function AboutPage() {
   return (
-    <section class="card">
-      <h1>About</h1>
+    <SubPage title="About">
       <p>
         Chess Coach is free software under the{' '}
         <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License v3</a>. The source code is on{' '}
@@ -33,8 +37,9 @@ export function AboutPage() {
       </ul>
       <p class="muted">
         Full licence texts are in the repository's LICENSE and THIRD_PARTY_NOTICES.md files, and the engine's licence is
-        served at <a href="engine/COPYING.txt">engine/COPYING.txt</a>.
+        served at <a href="engine/COPYING.txt">engine/COPYING.txt</a>. The typeface licences are at{' '}
+        <a href="licences/Manrope-OFL.txt">licences/Manrope-OFL.txt</a> and <a href="licences/Newsreader-OFL.txt">licences/Newsreader-OFL.txt</a>.
       </p>
-    </section>
+    </SubPage>
   );
 }

@@ -1,23 +1,27 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
 import { ChessBoard } from '../../board/ChessBoard';
 import type { Arrow, BoardState } from '../../board/types';
-import type { SavedGame } from '../../core/game/model';
-import { formatScore } from '../../core/lichess/score';
+import { toPgn, type SavedGame } from '../../core/game/model';
+import { formatScore, type Color } from '../../core/lichess/score';
 import { findOpening, type OpeningInfo } from '../../core/openings';
 import { analyseGame, isComplete, isUsable, type StoredAnalysis } from '../../core/review/analysis';
-import { buildReport, type GameReport, type LineReview, type MoveReview } from '../../core/review/report';
+import { buildReport, type GameReport, type MoveReview } from '../../core/review/report';
+import { explainMove, type Explanation, type Names } from '../../core/explain/explain';
 import { StockfishEngine } from '../../engine/stockfish';
 import { EvalGraph } from '../components/EvalGraph';
-import { explainMove, type Names } from '../../core/explain/explain';
+import { Icon } from '../components/Icon';
+import { MARK_COLOR, MARK_WORD, Mark, kindOf, type MarkKind } from '../components/Mark';
+import { NavBar } from '../components/NavBar';
+import { Sheet } from '../components/Sheet';
+import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
+import { ENGINE_ID, opponentOf, versus } from '../summaries';
 import { keepScreenAwake } from '../wakeLock';
-import { MoveList } from './GamePage';
+import { Notation } from './GamePage';
 
-const MARK: Record<string, string> = { Inaccuracy: '?!', Mistake: '?', Blunder: '??' };
-const ENGINE_ID = 'stockfish-19.0.2-lite-single';
-
-export function ReviewPage(props: { id: string }) {
+export function ReviewPage(props: { id: string; startPly?: number }) {
   const [game, setGame] = useState<SavedGame | null | undefined>(undefined);
   const [analysis, setAnalysis] = useState<StoredAnalysis | undefined>(undefined);
   const [loaded, setLoaded] = useState(false);
@@ -35,14 +39,24 @@ export function ReviewPage(props: { id: string }) {
     })();
   }, [props.id]);
 
-  if (!loaded || game === undefined) return <section class="card">Loading…</section>;
-  if (game === null) return <section class="card">This game could not be found. <a href="#/">Back to your games</a></section>;
-  if (game.moves.length === 0) return <section class="card">This game has no moves to review. <a href={`#/game/${game.id}`}>Back</a></section>;
+  if (!loaded || game === undefined) return <div class="screen" />;
+  if (game === null || game.moves.length === 0)
+    return (
+      <div class="screen">
+        <div class="empty-state">
+          <h3>{game === null ? 'Game not found' : 'No moves to review'}</h3>
+          <a href={game ? `#/game/${game.id}` : '#/games'}>Back</a>
+        </div>
+      </div>
+    );
 
-  if (!analysis || !isComplete(analysis)) {
-    return <AnalysePanel game={game} existing={analysis} onDone={setAnalysis} />;
-  }
-  return <Report game={game} analysis={analysis} />;
+  if (!analysis || !isComplete(analysis)) return <AnalysePanel game={game} existing={analysis} onDone={setAnalysis} />;
+  return <Report game={game} analysis={analysis} startPly={props.startPly} />;
+}
+
+function leave(fallback: string) {
+  if (window.history.length > 1) window.history.back();
+  else window.location.hash = fallback;
 }
 
 function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDone: (a: StoredAnalysis) => void }) {
@@ -62,9 +76,12 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
     return () => clearInterval(t);
   }, [running]);
 
-  useEffect(() => () => {
-    stopRef.current = true;
-  }, []);
+  useEffect(
+    () => () => {
+      stopRef.current = true;
+    },
+    [],
+  );
 
   async function start() {
     setRunning(true);
@@ -100,189 +117,54 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
   const remaining = perPosition ? Math.round(perPosition * (total - done)) : null;
 
   return (
-    <section class="card">
-      <h1>Review this game</h1>
-      <p>
-        Stockfish looks at every position of the game ({total} positions) as deeply as Lichess's own analysis does, and
-        finds the best 3 moves in each. Keep the app open and the screen on. If you leave, the progress so far is saved
-        and the review carries on from there next time.
-      </p>
+    <div class="screen with-cta">
+      <NavBar
+        left={
+          <a class="icon-btn" href={`#/game/${props.game.id}`} aria-label="Back to the game">
+            <Icon name="close" size={22} />
+          </a>
+        }
+        title="Review"
+        subtitle={versus(props.game)}
+      />
+      <div class="pad">
+        <h1 class="large-title" style={{ fontSize: '30px' }}>
+          Analyse this game
+        </h1>
+        <p class="body-text" style={{ marginTop: '12px' }}>
+          Stockfish looks at every position of the game ({total} positions) as deeply as Lichess's own analysis does, and finds the best 3
+          moves in each. It all runs on this phone.
+        </p>
+        <p class="body-text muted">
+          Keep the app open and the screen on. If you leave, the progress so far is saved and the review carries on from there next time.
+        </p>
+        {(running || done > 0) && (
+          <>
+            <div class="progressbar">
+              <div style={{ width: `${(done / total) * 100}%` }} />
+            </div>
+            <p class="muted">
+              {done} of {total} positions
+              {remaining !== null && running ? `, about ${remaining < 60 ? `${remaining} seconds` : `${Math.ceil(remaining / 60)} minutes`} left` : ''}
+            </p>
+          </>
+        )}
+        {error && <p class="notice warn">The review stopped: {error}. Tap the button to carry on.</p>}
+      </div>
       {!running && (
-        <button class="button primary" onClick={start}>
-          {done > 0 ? 'Continue the review' : 'Start the review'}
-        </button>
-      )}
-      {(running || done > 0) && (
-        <div class="progress-box">
-          <progress max={total} value={done} />
-          <p>
-            {done} of {total} positions
-            {remaining !== null && running ? `, about ${remaining < 60 ? `${remaining} seconds` : `${Math.ceil(remaining / 60)} minutes`} left` : ''}
-          </p>
+        <div class="sticky-cta no-tabs">
+          <button class="btn primary large" onClick={start}>
+            {done > 0 ? 'Continue the analysis' : 'Start the analysis'}
+          </button>
         </div>
       )}
-      {error && <p class="error">The review stopped: {error}. Tap the button to carry on.</p>}
-      <p>
-        <a href={`#/game/${props.game.id}`}>Back to the game</a>
-      </p>
-    </section>
+    </div>
   );
 }
 
-function pct(value: number | null | undefined) {
-  return value === null || value === undefined ? '–' : `${Math.round(value)}%`;
-}
-
-function Report(props: { game: SavedGame; analysis: StoredAnalysis }) {
-  const { game, analysis } = props;
-  const report = useMemo<GameReport>(() => buildReport(analysis), [analysis]);
-  const [opening, setOpening] = useState<OpeningInfo | null>(null);
-  const firstMistake = report.moves.find((m) => m.judgement && (game.myColor === null || m.color === game.myColor));
-  const [ply, setPly] = useState<number>(firstMistake?.ply ?? 1);
-  const [showBest, setShowBest] = useState(false);
-  const [altIndex, setAltIndex] = useState(0);
-  const [orientation] = useState<'white' | 'black'>(game.myColor === 'black' ? 'black' : 'white');
-
-  useEffect(() => {
-    void findOpening(game.moves).then(setOpening);
-  }, [game.moves]);
-
-  const select = (p: number) => {
-    setPly(Math.max(0, Math.min(report.moves.length, p)));
-    setShowBest(false);
-    setAltIndex(0);
-  };
-
-  const move: MoveReview | undefined = report.moves[ply - 1];
-  const boardState = useMemo<BoardState>(() => {
-    if (!move) return { fen: new Chess().fen(), orientation, movableColor: null, dests: new Map(), check: false };
-    if (showBest && move.alternatives[altIndex]) {
-      const alt = move.alternatives[altIndex];
-      const arrows: Arrow[] = [
-        { from: alt.uci.slice(0, 2), to: alt.uci.slice(2, 4), kind: altIndex === 0 ? 'best' : 'alt' },
-        ...(move.playedWasBest && altIndex === 0 ? [] : [{ from: move.uci.slice(0, 2), to: move.uci.slice(2, 4), kind: 'played' as const }]),
-      ];
-      return { fen: move.fenBefore, orientation, movableColor: null, dests: new Map(), check: new Chess(move.fenBefore).inCheck(), arrows };
-    }
-    return {
-      fen: move.fenAfter,
-      orientation,
-      movableColor: null,
-      dests: new Map(),
-      lastMove: [move.uci.slice(0, 2), move.uci.slice(2, 4)],
-      check: new Chess(move.fenAfter).inCheck(),
-    };
-  }, [move, showBest, altIndex, orientation]);
-
-  const marks: Record<number, string> = {};
-  for (const m of report.moves) if (m.judgement) marks[m.ply] = MARK[m.judgement];
-
-  const keyMoments = report.moves.filter(
-    (m) => m.judgement === 'Mistake' || m.judgement === 'Blunder' || m.missedChance || report.turningPoints.includes(m.ply),
-  );
-
-  return (
-    <>
-      <section class="card">
-        <h1>Game review</h1>
-        <p class="muted">
-          {game.white} vs {game.black} · {game.result}
-          {game.termination ? ` · ${game.termination}` : ''}
-        </p>
-        {opening && (
-          <p>
-            <strong>Opening:</strong> {opening.name} ({opening.eco}). Known theory until move {Math.ceil(opening.plies / 2)}.
-          </p>
-        )}
-        <table class="summary">
-          <thead>
-            <tr>
-              <th />
-              <th>{game.white}</th>
-              <th>{game.black}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Accuracy</td>
-              <td class="big">{pct(report.accuracy.white)}</td>
-              <td class="big">{pct(report.accuracy.black)}</td>
-            </tr>
-            {(['opening', 'middlegame', 'endgame'] as const).map((phase) =>
-              report.phaseAccuracy.white[phase] !== undefined || report.phaseAccuracy.black[phase] !== undefined ? (
-                <tr key={phase}>
-                  <td class="muted">{phase[0].toUpperCase() + phase.slice(1)}</td>
-                  <td>{pct(report.phaseAccuracy.white[phase])}</td>
-                  <td>{pct(report.phaseAccuracy.black[phase])}</td>
-                </tr>
-              ) : null,
-            )}
-            {(['Inaccuracy', 'Mistake', 'Blunder'] as const).map((j) => (
-              <tr key={j}>
-                <td>
-                  <span class={`mark ${j}`}>{MARK[j]}</span> {j === 'Inaccuracy' ? 'Inaccuracies' : `${j}s`}
-                </td>
-                <td>{report.counts.white[j]}</td>
-                <td>{report.counts.black[j]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p class="muted">Accuracy and marks use Lichess's exact formulas.</p>
-      </section>
-
-      <section class="card">
-        <h2>How the game went</h2>
-        <EvalGraph report={report} selected={ply} onSelect={select} />
-        <p class="muted">White's winning chances. Dots mark mistakes; vertical lines mark turning points. Tap to jump.</p>
-      </section>
-
-      <ChessBoard state={boardState} />
-
-      <div class="nav-row">
-        <button class="button" disabled={ply <= 1} onClick={() => select(1)} aria-label="First move">|◀</button>
-        <button class="button" disabled={ply <= 1} onClick={() => select(ply - 1)} aria-label="Previous move">◀</button>
-        <button class="button" disabled={ply >= report.moves.length} onClick={() => select(ply + 1)} aria-label="Next move">▶</button>
-        <button class="button" disabled={ply >= report.moves.length} onClick={() => select(report.moves.length)} aria-label="Last move">▶|</button>
-      </div>
-
-      {move && <MovePanel move={move} names={namesFor(game, move)} showBest={showBest} altIndex={altIndex} onShow={(i) => { setShowBest(true); setAltIndex(i); }} onHide={() => setShowBest(false)} />}
-
-      {keyMoments.length > 0 && (
-        <section class="card">
-          <h2>Key moments</h2>
-          <ul class="moments">
-            {keyMoments.map((m) => (
-              <li key={m.ply}>
-                <button class="link" onClick={() => select(m.ply)}>
-                  {m.moveNumber}
-                  {m.color === 'white' ? '.' : '...'} {m.san}
-                  {m.judgement ? MARK[m.judgement] : ''}
-                </button>{' '}
-                <span class="muted">
-                  {[
-                    m.judgement ? m.judgement.toLowerCase() : null,
-                    m.missedChance ? 'missed chance' : null,
-                    report.turningPoints.includes(m.ply) ? 'turning point' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section class="card">
-        <MoveList moves={game.moves} current={ply} onSelect={select} marks={marks} />
-      </section>
-      <p>
-        <a href={`#/game/${game.id}`}>Back to the game</a>
-      </p>
-    </>
-  );
-}
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : v.toFixed(1));
+const moveLabel = (m: MoveReview) => `${m.moveNumber}${m.color === 'white' ? '.' : '...'} ${m.san}`;
+const kindOfMove = (m: MoveReview): MarkKind | null => kindOf(m.judgement, m.missedChance, m.playedWasBest);
 
 function namesFor(game: SavedGame, move: MoveReview): Names {
   if (game.myColor === move.color) return { mover: 'You', moverPossessive: 'your', opponent: 'your opponent' };
@@ -291,89 +173,399 @@ function namesFor(game: SavedGame, move: MoveReview): Names {
   return { mover, moverPossessive: `${mover}'s`, opponent: move.color === 'white' ? 'Black' : 'White' };
 }
 
-function scoreText(line: LineReview) {
-  return formatScore(line.score);
+/** The factual one-line story of the game: the judged move that cost the most winning chance. */
+function verdictOf(report: GameReport, game: SavedGame): { label: string; text: string; ply: number | null } {
+  const side = game.myColor;
+  let k: MoveReview | null = null;
+  for (const m of report.moves)
+    if (m.judgement && (!side || m.color === side) && (!k || m.winBefore - m.winAfter > k.winBefore - k.winAfter)) k = m;
+  if (!k) return { label: 'Clean game', text: side ? 'No inaccuracies, mistakes or blunders by you in this game.' : 'No inaccuracies, mistakes or blunders in this game.', ply: null };
+  const who = side ? 'You' : k.color === 'white' ? 'White' : 'Black';
+  const your = side ? 'your' : `${who}'s`;
+  const before = Math.round(k.winBefore);
+  const after = Math.round(k.winAfter);
+  const text =
+    before >= 55
+      ? `${who} ${side ? 'were' : 'was'} better on move ${k.moveNumber}, until ${k.san} dropped ${your} winning chances to ${after}%.`
+      : `The biggest swing came on move ${k.moveNumber}: ${k.san} took ${your} winning chances from ${before}% to ${after}%.`;
+  return { label: 'Turning point', text, ply: k.ply };
 }
 
-function MovePanel(props: { move: MoveReview; names: Names; showBest: boolean; altIndex: number; onShow: (i: number) => void; onHide: () => void }) {
-  const m = props.move;
-  const label = `${m.moveNumber}${m.color === 'white' ? '.' : '...'} ${m.san}${m.judgement ? MARK[m.judgement] : ''}`;
-  const drop = m.winBefore - m.winAfter;
-  const card = explainMove(m, props.names);
+function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: number }) {
+  const { game, analysis } = props;
+  const report = useMemo<GameReport>(() => buildReport(analysis), [analysis]);
+  const [opening, setOpening] = useState<OpeningInfo | null>(null);
+  const valid = (p?: number) => (p !== undefined && p >= 1 && p <= report.moves.length ? p : null);
+  const [ply, setPly] = useState<number | null>(valid(props.startPly));
+
+  useEffect(() => {
+    void findOpening(game.moves).then(setOpening);
+  }, [game.moves]);
+
+  useEffect(() => window.scrollTo(0, 0), [ply === null]);
+
+  if (ply !== null) return <MoveScreen game={game} report={report} ply={ply} onPly={setPly} onClose={() => setPly(null)} />;
+
+  const me: Color = game.myColor ?? 'white';
+  const them: Color = me === 'white' ? 'black' : 'white';
+  const meName = game.myColor ? 'You' : 'White';
+  const themName = game.myColor ? opponentOf(game) : 'Black';
+  const v = verdictOf(report, game);
+  const ofSide = (c: Color) => report.moves.filter((m) => m.color === c);
+  const count = (c: Color, kind: MarkKind) =>
+    ofSide(c).filter((m) => (kind === 'best' ? m.playedWasBest : kind === 'missed' ? m.missedChance : kindOfMove(m) === kind && !!m.judgement)).length;
+  const firstForMe = report.moves.find((m) => (m.judgement || m.missedChance) && (!game.myColor || m.color === game.myColor));
+  const keyMoments = report.moves.filter(
+    (m) => m.judgement === 'Mistake' || m.judgement === 'Blunder' || m.missedChance || report.turningPoints.includes(m.ply),
+  );
+  const phases = (['opening', 'middlegame', 'endgame'] as const).filter(
+    (p) => report.phaseAccuracy[me][p] !== undefined || report.phaseAccuracy[them][p] !== undefined,
+  );
+
+  async function exportPgn() {
+    await shareOrDownload(`${safeFilename(`${game.date}_${game.white}_vs_${game.black}`)}.pgn`, toPgn(game), 'application/x-chess-pgn');
+  }
+
   return (
-    <section class="card move-panel">
-      <h2>
-        {label} {m.judgement && <span class={`mark ${m.judgement}`}>{m.judgement}</span>}
-        {m.missedChance && <span class="mark missed">Missed chance</span>}
-      </h2>
-      <p>
-        Evaluation {formatScore(m.scoreBefore)} → {formatScore(m.scoreAfter)}.{' '}
-        {m.playedWasBest
-          ? 'This was the engine’s top choice.'
-          : drop >= 1
-            ? `${m.color === 'white' ? 'White' : 'Black'}’s winning chances went from ${Math.round(m.winBefore)}% to ${Math.round(m.winAfter)}%.`
-            : 'About as good as the engine’s choice.'}
+    <div class="screen with-cta" style={{ paddingBottom: 'calc(100px + var(--safe-bottom))' }}>
+      <NavBar
+        left={
+          <button class="icon-btn" onClick={() => leave(`#/game/${game.id}`)} aria-label="Close">
+            <Icon name="close" size={22} />
+          </button>
+        }
+        title="Review"
+        subtitle={`${versus(game)} · ${game.result === '*' ? 'no result' : game.result}`}
+        right={
+          <button class="icon-btn" onClick={exportPgn} aria-label="Export PGN">
+            <Icon name="share" size={22} />
+          </button>
+        }
+      />
+      <div class="pad">
+        <div class="label">{v.label}</div>
+        <p class="verdict">{v.text}</p>
+        <div class="accs">
+          <div>
+            <div class="n">{pct(report.accuracy[me])}</div>
+            <div class="l">
+              <span class={`pdot ${me}`} /> {meName} · accuracy
+            </div>
+          </div>
+          <div>
+            <div class="n dim">{pct(report.accuracy[them])}</div>
+            <div class="l">
+              <span class={`pdot ${them}`} /> {themName} · accuracy
+            </div>
+          </div>
+        </div>
+      </div>
+      <EvalGraph report={report} onSelect={(p) => setPly(Math.max(1, p))} />
+      <p class="muted pad small" style={{ marginTop: '6px' }}>
+        White's winning chances. Tap the graph to open that move.
       </p>
-      {!m.playedWasBest && m.best && (
-        <p>
-          <strong>Best was {m.best.san}</strong> ({scoreText(m.best)}): {m.best.line.slice(0, 6).join(' ')}
+
+      <div class="pad">
+        <table class="qtable">
+          <thead>
+            <tr>
+              <th />
+              <th />
+              <th>{meName}</th>
+              <th>{game.myColor ? 'Opp.' : themName}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(['best', 'inaccuracy', 'mistake', 'blunder', 'missed'] as const).map((k) => (
+              <tr key={k}>
+                <td class="m">
+                  <Mark kind={k} size={24} />
+                </td>
+                <td>{MARK_WORD[k]}</td>
+                <td class="n">{count(me, k)}</td>
+                <td class="n dim">{count(them, k)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="muted small" style={{ marginTop: '8px' }}>
+          Accuracy and marks use Lichess's exact formulas. "Missed chance" is our own rule: after the opponent's mistake or blunder, a move that gave back 10 or more
+          points of winning chance.
         </p>
-      )}
-      {m.replyLine.length > 0 && !m.playedWasBest && (
-        <p class="muted">After {m.san}, the engine expects: {m.replyLine.slice(0, 6).join(' ')}</p>
-      )}
-      {(card.whyBad || card.threat || card.missed || card.whyBetter) && (
-        <div class="explain">
+
+        {(opening || phases.length > 0) && (
+          <>
+            <div class="section-head">
+              <h2>By phase</h2>
+            </div>
+            {opening && (
+              <p class="body-text">
+                {opening.name} <span class="muted">({opening.eco}), known theory until move {Math.ceil(opening.plies / 2)}.</span>
+              </p>
+            )}
+            {phases.length > 0 && (
+              <table class="qtable">
+                <tbody>
+                  {phases.map((p) => (
+                    <tr key={p}>
+                      <td>{p[0].toUpperCase() + p.slice(1)}</td>
+                      <td class="n">{pct(report.phaseAccuracy[me][p])}</td>
+                      <td class="n dim">{pct(report.phaseAccuracy[them][p])}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+
+        {keyMoments.length > 0 && (
+          <>
+            <div class="section-head">
+              <h2>Key moments</h2>
+            </div>
+            {keyMoments.map((m) => {
+              const kind = kindOfMove(m);
+              const tags = report.turningPoints.includes(m.ply) ? ['turning point'] : [];
+              return (
+                <button key={m.ply} class="row" onClick={() => setPly(m.ply)}>
+                  {kind && kind !== 'best' ? <Mark kind={kind} size={28} /> : <span class="mark" style={{ width: '28px', height: '28px', background: 'var(--raised-2)' }} />}
+                  <span class="main">
+                    <div class="t">
+                      {moveLabel(m)} <span class="muted small">{game.myColor ? (m.color === game.myColor ? '· you' : `· ${opponentOf(game)}`) : ''}</span>
+                    </div>
+                    <div class="s">
+                      Win chance {Math.round(m.winBefore)}% → {Math.round(m.winAfter)}%{tags.length ? ` · ${tags.join(', ')}` : ''}
+                    </div>
+                  </span>
+                  <span class="chev">
+                    <Icon name="chevron" size={18} />
+                  </span>
+                </button>
+              );
+            })}
+          </>
+        )}
+      </div>
+
+      <div class="sticky-cta no-tabs">
+        <button class="btn primary large" onClick={() => setPly(firstForMe?.ply ?? 1)}>
+          Review move by move
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function MoveScreen(props: { game: SavedGame; report: GameReport; ply: number; onPly: (p: number) => void; onClose: () => void }) {
+  const { game, report, ply } = props;
+  const move = report.moves[ply - 1];
+  const [alt, setAlt] = useState<number | null>(null);
+  const [sheet, setSheet] = useState(false);
+  const [orientation, setOrientation] = useState<'white' | 'black'>(game.myColor === 'black' ? 'black' : 'white');
+  useEffect(() => setAlt(null), [ply]);
+
+  const kind = kindOfMove(move);
+  const names = namesFor(game, move);
+  const card = useMemo<Explanation>(() => explainMove(move, names), [move]);
+  const judged = !!move.judgement || move.missedChance;
+
+  const state = useMemo<BoardState>(() => {
+    const played: Arrow = { from: move.uci.slice(0, 2), to: move.uci.slice(2, 4), kind: 'played' };
+    if (alt !== null && move.alternatives[alt]) {
+      const a = move.alternatives[alt];
+      const arrows: Arrow[] = [{ from: a.uci.slice(0, 2), to: a.uci.slice(2, 4), kind: alt === 0 ? 'best' : 'alt' }];
+      if (a.uci !== move.uci) arrows.push(played);
+      return { fen: move.fenBefore, orientation, movableColor: null, dests: new Map(), check: new Chess(move.fenBefore).inCheck(), arrows };
+    }
+    const arrows: Arrow[] = [];
+    if (judged && !move.playedWasBest && move.best) {
+      arrows.push(played, { from: move.best.uci.slice(0, 2), to: move.best.uci.slice(2, 4), kind: 'best' });
+    }
+    return {
+      fen: move.fenAfter,
+      orientation,
+      movableColor: null,
+      dests: new Map(),
+      lastMove: [move.uci.slice(0, 2), move.uci.slice(2, 4)],
+      check: new Chess(move.fenAfter).inCheck(),
+      arrows,
+    };
+  }, [move, alt, orientation, judged]);
+
+  const isMine = (m: MoveReview) => !game.myColor || m.color === game.myColor;
+  const nextMistake = report.moves.find((m) => m.ply > ply && (m.judgement || m.missedChance) && isMine(m));
+  const white = report.whiteWin[alt !== null ? ply - 1 : ply] ?? 50;
+  const marks: Record<number, ComponentChildren> = {};
+  for (const m of report.moves) {
+    const k = kindOfMove(m);
+    if (k && k !== 'best') marks[m.ply] = <Mark kind={k} size={16} />;
+  }
+
+  const head = judged ? (move.judgement ? 'What went wrong' : 'Missed chance') : move.playedWasBest ? 'Best move' : 'Good move';
+  const summary =
+    card.whyBad ??
+    (move.missedChance && card.missed) ??
+    (move.playedWasBest
+      ? 'This was the engine’s top choice.'
+      : move.winBefore - move.winAfter >= 1
+        ? `${names.moverPossessive.charAt(0).toUpperCase()}${names.moverPossessive.slice(1)} winning chances went from ${Math.round(move.winBefore)}% to ${Math.round(move.winAfter)}%.`
+        : 'About as good as the engine’s choice.');
+  const hasMore = !!(card.whyBad || card.missed || card.threat || card.whyBetter || card.principle);
+
+  return (
+    <div class="screen with-toolbar">
+      <NavBar
+        left={
+          <button class="icon-btn" onClick={props.onClose} aria-label="Back to the summary">
+            <Icon name="back" size={24} stroke={2.2} />
+          </button>
+        }
+        title={`Move ${move.moveNumber} of ${Math.ceil(report.moves.length / 2)}`}
+        right={
+          <button class="icon-btn" onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')} aria-label="Flip board">
+            <Icon name="flip" size={22} />
+          </button>
+        }
+      />
+      <div class="movehead">
+        <span class="san">{moveLabel(move)}</span>
+        {kind && <Mark kind={kind} size={26} />}
+        {kind && kind !== 'best' && (
+          <span class="word" style={{ color: MARK_COLOR[kind] }}>
+            {MARK_WORD[kind]}
+          </span>
+        )}
+        <span class="wc">
+          {Math.round(move.winBefore)}% → {Math.round(move.winAfter)}%
+        </span>
+      </div>
+      <div class="board-row">
+        <div class={`evalbar${orientation === 'black' ? ' flip' : ''}`} aria-label={`White's winning chance ${Math.round(white)}%`}>
+          <div style={{ height: `${white}%` }} />
+        </div>
+        <ChessBoard
+          state={state}
+          marker={alt === null && kind ? { square: move.uci.slice(2, 4), node: <Mark kind={kind} size={26} /> } : undefined}
+        />
+      </div>
+
+      <div class="pad" style={{ marginTop: '16px' }}>
+        <div class="label" style={{ color: kind ? MARK_COLOR[kind] : undefined }}>
+          {head}
+        </div>
+        <p class="body-text" style={{ marginTop: '4px' }}>
+          {summary}
+        </p>
+        {hasMore && (
+          <button class="link-more" onClick={() => setSheet(true)}>
+            Read the full explanation <Icon name="chevron" size={15} stroke={2.2} />
+          </button>
+        )}
+
+        <div class="section-head">
+          <h2>{move.playedWasBest ? 'Top engine moves' : 'Better moves'}</h2>
+        </div>
+        {move.alternatives.map((a, i) => (
+          <button key={a.uci} class={`row alt-row${alt === i ? ' on' : ''}`} onClick={() => setAlt(alt === i ? null : i)}>
+            <span class="ev">{formatScore(a.score)}</span>
+            <span class="main">
+              <div class="t">
+                {a.san}
+                {i === 0 && <span class="best-word">Best</span>}
+                {a.uci === move.uci && <span class="best-word" style={{ color: 'var(--text-2)' }}>Played</span>}
+              </div>
+              <div class="s">{a.line.slice(0, 6).join(' ')}</div>
+            </span>
+            <span class="chev">{alt === i ? 'On board' : ''}</span>
+          </button>
+        ))}
+        <p class="muted small" style={{ marginTop: '6px' }}>
+          Tap a move to see it on the board. Scores are from White's side, in pawns.
+        </p>
+        {move.replyLine.length > 0 && !move.playedWasBest && (
+          <p class="muted small" style={{ marginTop: '10px' }}>
+            After {move.san}, the engine expects: {move.replyLine.slice(0, 6).join(' ')}
+          </p>
+        )}
+
+        <div class="section-head">
+          <h2>All moves</h2>
+        </div>
+      </div>
+      <Notation moves={game.moves} current={ply} onSelect={(p) => props.onPly(Math.max(1, p))} marks={marks} />
+
+      <div class="toolbar">
+        <div class="inner">
+          <button class="tool" disabled={ply <= 1} onClick={() => props.onPly(ply - 1)}>
+            <Icon name="back" size={22} />
+            <span>Previous</span>
+          </button>
+          <button class="btn tinted" disabled={!nextMistake} onClick={() => nextMistake && props.onPly(nextMistake.ply)}>
+            {nextMistake ? 'Next mistake' : 'No more mistakes'}
+          </button>
+          <button class="tool" disabled={ply >= report.moves.length} onClick={() => props.onPly(ply + 1)}>
+            <Icon name="chevron" size={22} />
+            <span>Next</span>
+          </button>
+        </div>
+      </div>
+
+      {sheet && (
+        <Sheet label="Explanation" onClose={() => setSheet(false)}>
+          <div class="head">
+            <span class="ttl">{moveLabel(move)}</span>
+            {kind && <Mark kind={kind} size={26} />}
+            {kind && <span class="word" style={{ color: MARK_COLOR[kind], fontWeight: 700 }}>{MARK_WORD[kind]}</span>}
+            <button class="text-btn" style={{ marginLeft: 'auto' }} onClick={() => setSheet(false)}>
+              Done
+            </button>
+          </div>
           {card.whyBad && (
-            <p>
-              <strong>Why it was a problem.</strong> {card.whyBad}
-            </p>
-          )}
-          {card.threat && (
-            <p>
-              <strong>The threat.</strong> {card.threat}
-            </p>
-          )}
-          {card.missed && (
-            <p>
-              <strong>What was missed.</strong> {card.missed}
-            </p>
-          )}
-          {card.whyBetter && (
-            <p>
-              <strong>Why that is better.</strong> {card.whyBetter}
-            </p>
-          )}
-          {card.principle && (
-            <div class="principle">
-              <strong>Lesson: {card.principle.title}</strong>
-              <p>{card.principle.text}</p>
+            <div class="part">
+              <div class="label" style={{ color: kind ? MARK_COLOR[kind] : undefined }}>
+                What went wrong
+              </div>
+              <p class="body-text">{card.whyBad}</p>
             </div>
           )}
-        </div>
+          {card.missed && (
+            <div class="part">
+              <div class="label">{names.mover === 'You' ? 'What you missed' : 'What was missed'}</div>
+              <p class="body-text">{card.missed}</p>
+              {move.best && !move.playedWasBest && (
+                <button
+                  class="link-more"
+                  onClick={() => {
+                    setAlt(0);
+                    setSheet(false);
+                  }}
+                >
+                  Show on board <Icon name="chevron" size={15} stroke={2.2} />
+                </button>
+              )}
+            </div>
+          )}
+          {card.threat && (
+            <div class="part">
+              <div class="label">{names.mover === 'You' ? 'Their threat' : 'The threat'}</div>
+              <p class="body-text">{card.threat}</p>
+            </div>
+          )}
+          {card.whyBetter && (
+            <div class="part">
+              <div class="label">{move.best ? `Why ${move.best.san} works` : 'Why that is better'}</div>
+              <p class="body-text">{card.whyBetter}</p>
+            </div>
+          )}
+          {card.principle && (
+            <div class="part">
+              <div class="label brass">The principle · {card.principle.title}</div>
+              <p class="principle-text">{card.principle.text}</p>
+            </div>
+          )}
+        </Sheet>
       )}
-      <h3>Top engine moves here</h3>
-      <ol class="alternatives">
-        {m.alternatives.map((alt, i) => (
-          <li key={alt.uci}>
-            <button class={`link ${props.showBest && props.altIndex === i ? 'active' : ''}`} onClick={() => props.onShow(i)}>
-              {alt.san}
-            </button>{' '}
-            <span class="muted">
-              {scoreText(alt)} · {alt.line.slice(1, 5).join(' ')}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {props.showBest ? (
-        <button class="button" onClick={props.onHide}>
-          Show the position after {m.san}
-        </button>
-      ) : (
-        <button class="button" onClick={() => props.onShow(0)}>
-          Show the best move on the board
-        </button>
-      )}
-    </section>
+    </div>
   );
 }

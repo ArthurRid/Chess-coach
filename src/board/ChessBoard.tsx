@@ -1,16 +1,16 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import type { Config } from '@lichess-org/chessground/config';
 import type { Key } from '@lichess-org/chessground/types';
 import '@lichess-org/chessground/assets/chessground.base.css';
-import '@lichess-org/chessground/assets/chessground.brown.css';
 import '@lichess-org/chessground/assets/chessground.cburnett.css';
 import type { BoardState, Square } from './types';
 
 const BRUSH: Record<string, string> = { best: 'green', alt: 'blue', played: 'red', threat: 'yellow' };
 
-function toConfig(state: BoardState, onMove: (from: Square, to: Square) => void): Config {
+function toConfig(state: BoardState, onMove: (from: Square, to: Square) => void, coordinates = true): Config {
   const fenBoard = state.fen.split(' ')[0];
   return {
     fen: fenBoard,
@@ -19,7 +19,7 @@ function toConfig(state: BoardState, onMove: (from: Square, to: Square) => void)
     check: state.check,
     lastMove: state.lastMove as Key[] | undefined,
     viewOnly: false,
-    coordinates: true,
+    coordinates,
     autoCastle: true,
     animation: { enabled: true, duration: 180 },
     highlight: { lastMove: true, check: true },
@@ -41,7 +41,28 @@ function toConfig(state: BoardState, onMove: (from: Square, to: Square) => void)
   };
 }
 
-export function ChessBoard(props: { state: BoardState; onMove?: (from: Square, to: Square) => void }) {
+/** Where a square's top-right corner sits on the board, in percent, for overlays such as move marks. */
+function cornerOf(square: Square, orientation: 'white' | 'black') {
+  let file = square.charCodeAt(0) - 97;
+  let rank = 8 - Number(square[1]);
+  if (orientation === 'black') {
+    file = 7 - file;
+    rank = 7 - rank;
+  }
+  return { left: `${((file + (file === 7 ? 0.72 : 0.92)) / 8) * 100}%`, top: `${((rank + (rank === 0 ? 0.28 : 0.08)) / 8) * 100}%` };
+}
+
+export interface BoardProps {
+  state: BoardState;
+  onMove?: (from: Square, to: Square) => void;
+  /** Show a1-h8 labels (off for thumbnails). */
+  coordinates?: boolean;
+  /** Something drawn on a square's corner, e.g. the move-quality mark. */
+  marker?: { square: Square; node: ComponentChildren };
+  thumb?: boolean;
+}
+
+export function ChessBoard(props: BoardProps) {
   const el = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const onMove = useRef(props.onMove);
@@ -49,20 +70,25 @@ export function ChessBoard(props: { state: BoardState; onMove?: (from: Square, t
 
   useEffect(() => {
     if (!el.current) return;
-    api.current = Chessground(el.current, toConfig(props.state, (f, t) => onMove.current?.(f, t)));
+    api.current = Chessground(el.current, toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true));
     return () => api.current?.destroy();
   }, []);
 
   useEffect(() => {
     if (!api.current) return;
-    const config = toConfig(props.state, (f, t) => onMove.current?.(f, t));
+    const config = toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true);
     api.current.set(config);
     api.current.setAutoShapes(config.drawable?.autoShapes ?? []);
   }, [props.state]);
 
   return (
-    <div class="board-wrap">
+    <div class={`board-wrap${props.thumb ? ' mini' : ''}`}>
       <div ref={el} class="board" />
+      {props.marker && (
+        <div class="board-marker" style={{ ...cornerOf(props.marker.square, props.state.orientation), transform: 'translate(-50%, -50%)' }}>
+          {props.marker.node}
+        </div>
+      )}
     </div>
   );
 }

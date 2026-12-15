@@ -12,6 +12,9 @@ Chess Coach is licensed under the GNU General Public License v3.0 or later (see 
 | Lichess chess-openings | Opening names (`src/core/openings/openings.json`, built by `scripts/build-openings.mjs`) | CC0 | https://github.com/lichess-org/chess-openings |
 | Preact | User interface | MIT | https://github.com/preactjs/preact |
 | idb | IndexedDB helper | ISC | https://github.com/jakearchibald/idb |
+| Manrope typeface (via @fontsource/manrope 5.3.2) | Interface text, self-hosted; licence text in `public/licences/Manrope-OFL.txt` | SIL OFL-1.1, (c) The Manrope Project Authors | https://github.com/googlefonts/manrope |
+| Newsreader typeface (via @fontsource/newsreader 5.3.1) | Headlines and big numbers, self-hosted; licence text in `public/licences/Newsreader-OFL.txt` | SIL OFL-1.1, (c) The Newsreader Project Authors | https://github.com/productiontype/Newsreader |
+| Fontsource | Packaging of the two typefaces (CSS) | MIT | https://github.com/fontsource/font-files |
 
 ## Code derived from Lichess
 

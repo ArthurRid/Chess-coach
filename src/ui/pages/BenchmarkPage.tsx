@@ -11,6 +11,7 @@ import {
   type SearchMeasurement,
 } from '../../benchmark/benchmark';
 import { keepScreenAwake } from '../wakeLock';
+import { SubPage } from '../components/SubPage';
 
 type Status = 'idle' | 'running' | 'done' | 'error';
 
@@ -126,8 +127,7 @@ export function BenchmarkPage() {
   const multiPvFactor = oneLine && threeLines ? threeLines.timeMs / oneLine.timeMs : null;
 
   return (
-    <section class="card">
-      <h1>Engine speed test</h1>
+    <SubPage title="Engine speed test">
       <p>
         This measures how fast Stockfish runs on your phone, so the review settings are based on real numbers. Keep the
         app open and the screen on while it runs. The quick test takes under a minute.
@@ -208,6 +208,6 @@ export function BenchmarkPage() {
           {copied && <p class="muted">Copied. Paste it into our chat.</p>}
         </>
       )}
-    </section>
+    </SubPage>
   );
 }

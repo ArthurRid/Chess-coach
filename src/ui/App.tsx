@@ -1,18 +1,30 @@
 import { useRoute } from './router';
 import { HomePage } from './pages/HomePage';
+import { GamesPage } from './pages/GamesPage';
+import { NewGamePage } from './pages/NewGamePage';
 import { GamePage } from './pages/GamePage';
 import { ReviewPage } from './pages/ReviewPage';
+import { ProgressPage } from './pages/ProgressPage';
+import { MorePage } from './pages/MorePage';
 import { BinPage } from './pages/BinPage';
 import { BenchmarkPage } from './pages/BenchmarkPage';
 import { AboutPage } from './pages/AboutPage';
 
 function pageFor(route: string) {
-  const [, section, id] = route.split('/');
+  const [, section, id, extra] = route.split('/');
   switch (section) {
+    case 'games':
+      return <GamesPage />;
+    case 'new':
+      return <NewGamePage />;
     case 'game':
-      return id ? <GamePage key={id} id={id} /> : <HomePage />;
+      return id ? <GamePage key={id} id={id} /> : <GamesPage />;
     case 'review':
-      return id ? <ReviewPage key={id} id={id} /> : <HomePage />;
+      return id ? <ReviewPage key={id} id={id} startPly={extra ? Number(extra) : undefined} /> : <GamesPage />;
+    case 'progress':
+      return <ProgressPage />;
+    case 'more':
+      return <MorePage />;
     case 'bin':
       return <BinPage />;
     case 'benchmark':
@@ -26,19 +38,5 @@ function pageFor(route: string) {
 
 export function App() {
   const route = useRoute();
-  return (
-    <div class="app">
-      <header class="topbar">
-        <a href="#/" class="brand">
-          Chess Coach
-        </a>
-        <nav>
-          <a href="#/">Games</a>
-          <a href="#/benchmark">Speed</a>
-          <a href="#/about">About</a>
-        </nav>
-      </header>
-      <main>{pageFor(route)}</main>
-    </div>
-  );
+  return <div class="app">{pageFor(route)}</div>;
 }
