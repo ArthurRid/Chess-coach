@@ -5,6 +5,7 @@ const CREDITS = [
   { name: 'Chessground', what: 'The chessboard (from Lichess)', licence: 'GPL-3.0', url: 'https://github.com/lichess-org/chessground' },
   { name: 'Lichess (lila)', what: 'Accuracy and mistake formulas, rewritten in TypeScript', licence: 'AGPL-3.0', url: 'https://github.com/lichess-org/lila' },
   { name: 'scalachess', what: 'Winning-chance formula and game-phase rules, rewritten in TypeScript', licence: 'MIT', url: 'https://github.com/lichess-org/scalachess' },
+  { name: 'Lichess chess-openings', what: 'Opening names', licence: 'CC0', url: 'https://github.com/lichess-org/chess-openings' },
   { name: 'Preact', what: 'User interface', licence: 'MIT', url: 'https://github.com/preactjs/preact' },
   { name: 'idb', what: 'Saving games on the phone', licence: 'ISC', url: 'https://github.com/jakearchibald/idb' },
 ];

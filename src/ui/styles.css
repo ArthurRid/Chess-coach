@@ -96,3 +96,7 @@ h3 { font-size: 1rem; margin: 14px 0 6px; }
 .moments, .alternatives { padding-left: 20px; margin: 6px 0; }
 .moments li, .alternatives li { margin-bottom: 4px; }
 .move-panel h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.explain { border-left: 4px solid var(--accent); padding: 2px 0 2px 12px; margin: 12px 0; }
+.explain p { margin: 8px 0; }
+.principle { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.principle p { margin: 6px 0 0; }

@@ -9,6 +9,7 @@ import { analyseGame, isComplete, isUsable, type StoredAnalysis } from '../../co
 import { buildReport, type GameReport, type LineReview, type MoveReview } from '../../core/review/report';
 import { StockfishEngine } from '../../engine/stockfish';
 import { EvalGraph } from '../components/EvalGraph';
+import { explainMove, type Names } from '../../core/explain/explain';
 import { getStore } from '../store';
 import { keepScreenAwake } from '../wakeLock';
 import { MoveList } from './GamePage';
@@ -245,7 +246,7 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis }) {
         <button class="button" disabled={ply >= report.moves.length} onClick={() => select(report.moves.length)} aria-label="Last move">▶|</button>
       </div>
 
-      {move && <MovePanel move={move} showBest={showBest} altIndex={altIndex} onShow={(i) => { setShowBest(true); setAltIndex(i); }} onHide={() => setShowBest(false)} />}
+      {move && <MovePanel move={move} names={namesFor(game, move)} showBest={showBest} altIndex={altIndex} onShow={(i) => { setShowBest(true); setAltIndex(i); }} onHide={() => setShowBest(false)} />}
 
       {keyMoments.length > 0 && (
         <section class="card">
@@ -283,14 +284,22 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis }) {
   );
 }
 
+function namesFor(game: SavedGame, move: MoveReview): Names {
+  if (game.myColor === move.color) return { mover: 'You', moverPossessive: 'your', opponent: 'your opponent' };
+  if (game.myColor) return { mover: 'Your opponent', moverPossessive: "your opponent's", opponent: 'you' };
+  const mover = move.color === 'white' ? 'White' : 'Black';
+  return { mover, moverPossessive: `${mover}'s`, opponent: move.color === 'white' ? 'Black' : 'White' };
+}
+
 function scoreText(line: LineReview) {
   return formatScore(line.score);
 }
 
-function MovePanel(props: { move: MoveReview; showBest: boolean; altIndex: number; onShow: (i: number) => void; onHide: () => void }) {
+function MovePanel(props: { move: MoveReview; names: Names; showBest: boolean; altIndex: number; onShow: (i: number) => void; onHide: () => void }) {
   const m = props.move;
   const label = `${m.moveNumber}${m.color === 'white' ? '.' : '...'} ${m.san}${m.judgement ? MARK[m.judgement] : ''}`;
   const drop = m.winBefore - m.winAfter;
+  const card = explainMove(m, props.names);
   return (
     <section class="card move-panel">
       <h2>
@@ -312,6 +321,36 @@ function MovePanel(props: { move: MoveReview; showBest: boolean; altIndex: numbe
       )}
       {m.replyLine.length > 0 && !m.playedWasBest && (
         <p class="muted">After {m.san}, the engine expects: {m.replyLine.slice(0, 6).join(' ')}</p>
+      )}
+      {(card.whyBad || card.threat || card.missed || card.whyBetter) && (
+        <div class="explain">
+          {card.whyBad && (
+            <p>
+              <strong>Why it was a problem.</strong> {card.whyBad}
+            </p>
+          )}
+          {card.threat && (
+            <p>
+              <strong>The threat.</strong> {card.threat}
+            </p>
+          )}
+          {card.missed && (
+            <p>
+              <strong>What was missed.</strong> {card.missed}
+            </p>
+          )}
+          {card.whyBetter && (
+            <p>
+              <strong>Why that is better.</strong> {card.whyBetter}
+            </p>
+          )}
+          {card.principle && (
+            <div class="principle">
+              <strong>Lesson: {card.principle.title}</strong>
+              <p>{card.principle.text}</p>
+            </div>
+          )}
+        </div>
       )}
       <h3>Top engine moves here</h3>
       <ol class="alternatives">

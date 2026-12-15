@@ -9,6 +9,7 @@ Chess Coach is licensed under the GNU General Public License v3.0 or later (see 
 | Stockfish NNUE network nn-61e7af4bb97d (by Chris Bao, sscg13) | Embedded in the engine build | GPL-3.0 (with Stockfish) | https://tests.stockfishchess.org/nns |
 | chess.js 1.4.0 | Rules, legal moves, PGN | BSD-2-Clause, (c) Jeff Hlywa | https://github.com/jhlywa/chess.js |
 | Chessground 10.5.0 | On-screen board | GPL-3.0-or-later, (c) Lichess | https://github.com/lichess-org/chessground |
+| Lichess chess-openings | Opening names (`src/core/openings/openings.json`, built by `scripts/build-openings.mjs`) | CC0 | https://github.com/lichess-org/chess-openings |
 | Preact | User interface | MIT | https://github.com/preactjs/preact |
 | idb | IndexedDB helper | ISC | https://github.com/jakearchibald/idb |
 

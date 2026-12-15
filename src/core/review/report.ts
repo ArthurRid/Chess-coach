@@ -42,6 +42,8 @@ export interface MoveReview {
   alternatives: LineReview[];
   /** The engine's expected continuation after the move that was played. */
   replyLine: string[];
+  /** The same continuation in UCI notation. */
+  replyUci: string[];
   /** Our own rule: after an opponent's mistake or blunder, this move gave back 10+ points of winning chance. */
   missedChance: boolean;
   phase: GamePhase;
@@ -133,6 +135,7 @@ export function buildReport(analysis: StoredAnalysis): GameReport {
       best,
       alternatives,
       replyLine: uciToSanLine(fenAfter, after.lines[0]?.pv ?? []),
+      replyUci: after.lines[0]?.pv ?? [],
       missedChance: false,
       phase: 'opening',
     });

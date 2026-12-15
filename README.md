@@ -19,6 +19,9 @@ Done so far:
 - Lichess's exact accuracy, inaccuracy/mistake/blunder and game-phase maths, verified against 148 games analysed by Lichess ([tests/core/lichessParity.test.ts](tests/core/lichessParity.test.ts)).
 - Stockfish 19 (lite, single-threaded) running in a Web Worker.
 - An engine speed test page (`#/benchmark`) to measure real performance on the phone.
+- Recording games by tapping on the board, saved after every move, with replay, PGN export/import, backup/restore and a 30-day bin.
+- Post-game review: Lichess-exact marks and accuracy, winning-chance graph, turning points, missed chances, top 3 engine moves per position, opening name.
+- Fact-based explanation cards: why a move was a problem, the opponent's threat, what was missed, why the better move is better, and a lesson.
 
 ## Development
 
