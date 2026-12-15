@@ -279,6 +279,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .coach p { font-size: 15.5px; line-height: 1.42; margin-top: 6px; color: #e4ddcf; }
 .also { margin-top: 9px; padding-top: 9px; border-top: 0.5px solid var(--line); font-size: 13.5px; color: var(--text-2); }
 .also b { color: var(--text); }
+.chip2.white { background: #e6dfd0; color: var(--bg); }
+.chip2.black { background: #0b0a08; color: var(--text); box-shadow: inset 0 0 0 1px #3a362f; }
+.also .chip2 { margin-left: 2px; font-size: 12px; padding: 2px 6px; }
 .op { margin-top: 9px; padding: 9px 11px; background: var(--raised); border-radius: 9px; }
 .op b { display: block; font-size: 14.5px; }
 .op span { font-size: 12.5px; color: var(--text-2); }

@@ -198,13 +198,26 @@ function headlineOf(game: SavedGame): string {
   return `No result${how}`;
 }
 
-function Coach(props: { kind?: MarkKind | null; card: CoachCard; chip?: string; children?: ComponentChildren }) {
+/** Who is ahead according to a White-side score: 'white', 'black', or null when level. `mover` decides a finished mate. */
+function leaderOf(score: Score, mover?: Color): Color | null {
+  if (score.kind === 'cp') return score.cp > 0 ? 'white' : score.cp < 0 ? 'black' : null;
+  if (score.kind === 'mate') return score.mate > 0 ? 'white' : score.mate < 0 ? 'black' : mover ?? null;
+  return mover ?? null;
+}
+
+/** A score in a box coloured like the side that is ahead: light for White, dark for Black. */
+function ScoreChip(props: { score: Score; mover?: Color }) {
+  const lead = leaderOf(props.score, props.mover);
+  return <span class={`chip2${lead ? ` ${lead}` : ''}`}>{formatScore(props.score)}</span>;
+}
+
+function Coach(props: { kind?: MarkKind | null; card: CoachCard; chip?: ComponentChildren; children?: ComponentChildren }) {
   return (
     <div class="coach">
       <div class="ch">
         {props.kind && <Mark kind={props.kind} size={24} />}
         <b>{props.card.title}</b>
-        {props.chip && <span class="chip2">{props.chip}</span>}
+        {props.chip}
       </div>
       {props.card.text && <p>{props.card.text}</p>}
       {props.children}
@@ -410,7 +423,7 @@ function MoveScreen(props: {
           {others.map((a, i) => (
             <span key={a.uci}>
               {i > 0 && ' · '}
-              <b>{a.san}</b> {formatScore(a.score)}
+              <b>{a.san}</b> <ScoreChip score={a.score} mover={move.color} />
             </span>
           ))}
         </div>
@@ -523,7 +536,13 @@ function MoveScreen(props: {
         <span class={white < 12 ? 'dark' : ''}>{formatScore(score)}</span>
       </div>
       <div class="pad">
-        <Coach kind={kind} card={card} chip={mode === 'move' ? formatScore(move.scoreAfter) : mode === 'best' && move.best ? formatScore(move.best.score) : undefined}>
+        <Coach kind={kind} card={card} chip={
+            mode === 'move' ? (
+              <ScoreChip score={move.scoreAfter} mover={move.color} />
+            ) : mode === 'best' && move.best ? (
+              <ScoreChip score={move.best.score} mover={move.color} />
+            ) : undefined
+          }>
           {extra}
         </Coach>
       </div>
