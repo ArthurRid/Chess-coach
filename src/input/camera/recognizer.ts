@@ -9,6 +9,7 @@
 import type { InferenceSession } from 'onnxruntime-web';
 import { calibrate, headFromJson, headToJson, logits, softmax, type Head } from './calibration';
 import type { Point } from './geometry';
+import { assetUrl as url, loadOrt } from './onnx';
 import { CROP_H, CROP_W, squareBoxes, START_CLASSES, type CropBox } from './squares';
 
 const MODEL = 'models/board-v1.onnx';
@@ -32,15 +33,9 @@ export interface BoardReading {
 
 let loading: Promise<{ session: InferenceSession; base: Head }> | null = null;
 
-function url(path: string): string {
-  return new URL(path, document.baseURI).href;
-}
-
 async function load() {
   loading ??= (async () => {
-    const ort = await import('onnxruntime-web/wasm');
-    ort.env.wasm.numThreads = 1; // GitHub Pages cannot enable shared memory for threads
-    ort.env.wasm.wasmPaths = { wasm: url('ort/ort-wasm-simd-threaded.wasm') };
+    const ort = await loadOrt();
     const [session, head] = await Promise.all([
       ort.InferenceSession.create(url(MODEL), { executionProviders: ['wasm'] }),
       fetch(url(HEAD)).then((r) => {
@@ -112,7 +107,7 @@ export function cropSquares(image: CanvasImageSource, width: number, height: num
 
 async function embed(tiles: Float32Array): Promise<Float32Array[]> {
   const { session } = await load();
-  const ort = await import('onnxruntime-web/wasm');
+  const ort = await loadOrt();
   const result = await session.run({ crops: new ort.Tensor('float32', tiles, [64, 3, CROP_H, CROP_W]) });
   const all = result.embedding.data as Float32Array;
   const d = all.length / 64;
