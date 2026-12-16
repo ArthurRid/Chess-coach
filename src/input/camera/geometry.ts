@@ -106,3 +106,33 @@ export function squareCentre(h: Homography, square: string): Point {
   const rank = Number(square[1]) - 1;
   return project(h, { x: file + 0.5, y: rank + 0.5 });
 }
+
+/**
+ * For a camera looking from the side: for each square, the square just in front of it in the picture
+ * (nearer the camera), whose piece can hide it. From above nothing is hidden, so all -1.
+ */
+export function squaresInFront(corners: Point[]): number[] {
+  const H = boardToImage(corners);
+  const centres = Array.from({ length: 64 }, (_, s) => project(H, { x: (s % 8) + 0.5, y: Math.floor(s / 8) + 0.5 }));
+  return centres.map((c, s) => {
+    const f = s % 8, r = Math.floor(s / 8);
+    const q = [project(H, { x: f, y: r }), project(H, { x: f + 1, y: r }), project(H, { x: f + 1, y: r + 1 }), project(H, { x: f, y: r + 1 })];
+    const tall = Math.max(...q.map((p) => p.y)) - Math.min(...q.map((p) => p.y));
+    const wide = Math.max(...q.map((p) => p.x)) - Math.min(...q.map((p) => p.x));
+    // Squares look flattened when seen from low down; seen from above (about 50 degrees or more) nothing hides.
+    if (tall > 0.75 * wide) return -1;
+    // The neighbouring square that is lowest in the picture is the one nearest the camera.
+    let best = -1;
+    let lowest = c.y + 0.3 * tall;
+    for (const [df, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nf = f + df, nr = r + dr;
+      if (nf < 0 || nf > 7 || nr < 0 || nr > 7) continue;
+      const o = centres[nr * 8 + nf];
+      if (o.y > lowest) {
+        lowest = o.y;
+        best = nr * 8 + nf;
+      }
+    }
+    return best;
+  });
+}

@@ -12,7 +12,7 @@
  */
 import { Chess } from 'chess.js';
 import { findBoard } from './findBoard';
-import { boardCorners, boardToImage, project, type Point } from './geometry';
+import { boardCorners, boardToImage, project, squaresInFront, type Point } from './geometry';
 import { LiveWatcher, type Settled } from './liveWatcher';
 import { colours, MoveTracker, type Belief, type TrackerEvent } from './moveTracker';
 import { readBoard, readSquares, setUpSet, setupSamples } from './recognizer';
@@ -54,6 +54,22 @@ export interface StartResult {
   corners: Point[] | null;
   /** Squares out of 64 where empty / white / black matched the starting position. */
   matched: number;
+  /** The board is so small or flat in the picture that the far squares cannot be read reliably. */
+  tooSmall?: boolean;
+}
+
+/** Height of the flattest square, as a share of the picture height: below this, far squares are too small to read. */
+const MIN_SQUARE = 0.018;
+
+function smallestSquare(corners: Point[]): number {
+  const H = boardToImage(corners);
+  let min = Infinity;
+  for (let s = 0; s < 64; s++) {
+    const f = s % 8, r = Math.floor(s / 8);
+    const ys = [project(H, { x: f, y: r }), project(H, { x: f + 1, y: r }), project(H, { x: f + 1, y: r + 1 }), project(H, { x: f, y: r + 1 })].map((p) => p.y);
+    min = Math.min(min, Math.max(...ys) - Math.min(...ys));
+  }
+  return min;
 }
 
 function grab(video: HTMLVideoElement, width: number, height: number, canvas = document.createElement('canvas')): HTMLCanvasElement {
@@ -64,6 +80,8 @@ function grab(video: HTMLVideoElement, width: number, height: number, canvas = d
 }
 
 const START_COLOURS = colours(new Chess());
+
+
 const topColour = (p: readonly number[]) => (p[0] >= p[1] && p[0] >= p[2] ? 0 : p[1] >= p[2] ? 1 : 2);
 
 /** Reads the board once and finds which corner is a1, by how well each turn matches the starting position. */
@@ -107,6 +125,7 @@ export async function findStartingPosition(frame: HTMLCanvasElement, onStep: (te
   const found = await findBoard(frame, w, h);
   if (!found) return null;
   const snapped = snapOnImage(frame, w, h, boardCorners(found, 0));
+  if (smallestSquare(snapped) < MIN_SQUARE * h) return { corners: null, matched: 0, tooSmall: true };
   onStep('Reading the starting position…');
   let best = await bestTurn(frame, snapped);
   // The grid can land one square off (a checkerboard looks the same shifted by a square). The
@@ -149,7 +168,7 @@ export class CameraRecorder {
     moves: string[],
     private readonly events: RecorderEvents,
   ) {
-    this.tracker = new MoveTracker(moves);
+    this.tracker = new MoveTracker(moves, { inFront: squaresInFront(corners) });
     this.scale = Math.min(1, SMALL / video.videoWidth);
     this.watcher = this.newWatcher();
   }
@@ -330,6 +349,7 @@ export class CameraRecorder {
         const matched = reading.squares.filter((s, i) => topColour(s.colour) === expected[i]).length;
         if (matched >= 56) {
           this.corners = corners;
+          this.tracker.setInFront(squaresInFront(corners));
           this.watcher = this.newWatcher();
           this.lostBeeped = false;
           this.setStatus({ kind: 'watching' });

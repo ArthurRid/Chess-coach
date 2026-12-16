@@ -255,3 +255,41 @@ function finalFen(moves: string[]): string {
   for (const m of moves) c.move(m);
   return c.fen();
 }
+
+describe('regressions from real tests', () => {
+  // Owner's first camera game (side view, low stand): 1.e4 e5 2.Qh5 kept beeping "move not found".
+  // Rebuilt as a rendered video: seen from the h-file side, d1 is hidden behind the king, so the
+  // pictures never show the queen leaving d1. These are the exact readings from that test.
+  it('records Qh5 when the queen leaves a square the camera cannot see', () => {
+    const inFront = new Array<number>(64).fill(-1);
+    inFront[3] = 4; // seen from the h-file side, e1 stands in front of d1
+    const t = new MoveTracker(['e4', 'e5'], { inFront });
+    const now = colours(t.chess);
+    const belief: Array<[number, number, number]> = now.map((c) => [c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0]);
+    const readings: Array<[number, [number, number, number]]> = [
+      [2, [0, 0.97, 0.03]], // c1
+      [37, [0.34, 0.39, 0.27]], // f5
+      [38, [0.89, 0.07, 0.05]], // g5
+      [39, [0, 0.98, 0.02]], // h5
+    ];
+    const changed = new Array<boolean>(64).fill(false);
+    for (const [s, p] of readings) {
+      belief[s] = p;
+      changed[s] = true;
+    }
+    const events = [0, 1, 2].map(() => t.observe(belief, changed));
+    expect(events.filter(Boolean)[0]).toEqual({ type: 'moves', sans: ['Qh5'] });
+    expect(t.moves).toEqual(['e4', 'e5', 'Qh5']);
+  });
+
+  it('does not let a piece leave unseen from a square nothing can hide', () => {
+    const t = new MoveTracker(['e4', 'e5']); // top view: nothing is hidden
+    const now = colours(t.chess);
+    const belief: Array<[number, number, number]> = now.map((c) => [c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0]);
+    const changed = new Array<boolean>(64).fill(false);
+    belief[39] = [0, 0.98, 0.02]; // a white piece seems to appear on h5, nothing else changed
+    changed[39] = true;
+    for (let i = 0; i < 3; i++) t.observe(belief, changed);
+    expect(t.moves).toEqual(['e4', 'e5']);
+  });
+});

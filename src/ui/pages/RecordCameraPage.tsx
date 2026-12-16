@@ -214,7 +214,9 @@ export function RecordCameraPage({ id }: { id: string }) {
       if (!found?.corners) {
         setPhase('aim');
         setNote(
-          found && found.matched > 0
+          found?.tooSmall
+            ? 'The board is too small or too flat in the picture to read the far squares. Move the phone closer, or a bit higher, so the board fills more of the picture.'
+            : found && found.matched > 0
             ? `I can't see the starting position clearly (${found.matched} of 64 squares look right). Check that the whole board is in view and well lit, and that all pieces are on their starting squares.`
             : "I can't find the board. Check that the whole board is in view and well lit.",
         );

@@ -44,6 +44,11 @@ export interface TrackerOptions {
   tolerance?: number;
   /** Unexplained looks in a row before reporting "stuck". */
   stuckAfter?: number;
+  /**
+   * For a camera looking from the side: for each square a1..h8, the square in front of it (nearer the
+   * camera), or -1. A piece standing there can hide the square behind it.
+   */
+  inFront?: number[];
 }
 
 const EPS = 0.02;
@@ -57,6 +62,12 @@ const ORDER_COST = 2;
 const UNTOUCHED_CHANGE = 1;
 /** A move starting or ending on a square where the pictures showed nothing happen. */
 const UNSEEN_TOUCH = 3;
+/**
+ * A piece leaving a square where the pictures showed no change. From the side, a square can be hidden
+ * behind a taller piece in front of it (d1 behind the king, seen from the h-file), so the queen leaving
+ * it is never seen. That is allowed at a small cost, as long as its arrival is seen.
+ */
+const HIDDEN_LEAVE = -1.5;
 
 /**
  * Piece types are read far less reliably than colours, so they only break ties, such as which of two
@@ -105,7 +116,21 @@ interface Hypothesis {
   orderCost: number;
 }
 
+/** What the tracker made of its last look, for the diagnostics screen. */
+export interface LookReport {
+  changed: string[];
+  /** Best explanations, best first. */
+  candidates: Array<{ moves: string; score: number; bad: number }>;
+  /** How well "nothing was played" explains the look. */
+  nothing: { score: number; bad: number };
+  verdict: string;
+}
+
+const squareName = (s: number) => String.fromCharCode(97 + (s % 8)) + (Math.floor(s / 8) + 1);
+
 export class MoveTracker {
+  /** The last look, explained (for diagnostics). */
+  lastLook: LookReport | null = null;
   readonly chess: Chess;
   private readonly opts: Required<TrackerOptions>;
   private pending: string | null = null;
@@ -115,9 +140,14 @@ export class MoveTracker {
   readonly takenBack: string[] = [];
 
   constructor(moves: string[] = [], opts: TrackerOptions = {}) {
-    this.opts = { maxPlies: 6, beam: 48, margin: 2.5, lead: 2, sure: 7, tolerance: 1, stuckAfter: 4, ...opts };
+    this.opts = { maxPlies: 6, beam: 48, margin: 2.5, lead: 2, sure: 7, tolerance: 1, stuckAfter: 4, inFront: [], ...opts };
     this.chess = new Chess();
     for (const m of moves) this.chess.move(m);
+  }
+
+  /** The camera moved: which squares can hide which (see TrackerOptions.inFront). */
+  setInFront(inFront: number[]): void {
+    this.opts.inFront = inFront;
   }
 
   get moves(): string[] {
@@ -155,8 +185,13 @@ export class MoveTracker {
       }
       for (let s = 0; s < 64; s++) {
         if (!changed[s] && cols[s] !== current[s]) {
-          score += UNSEEN_CHANGE;
-          bad++;
+          const front = o.inFront[s] ?? -1;
+          // Only a square that a piece in front of it can hide (in the recorded position).
+          if (cols[s] === 0 && front >= 0 && current[front] !== 0) score += HIDDEN_LEAVE;
+          else {
+            score += UNSEEN_CHANGE;
+            bad++;
+          }
         }
       }
       return { score, bad };
@@ -179,7 +214,10 @@ export class MoveTracker {
       // (A changed square that still looks the same counts half: it may be a recapture, or a false alarm.)
       let penalty = 0;
       for (const s of S) if (!hit.has(s)) penalty += looksDifferent[s] ? UNTOUCHED_CHANGE : UNTOUCHED_CHANGE / 2;
-      for (const s of hit) if (!changed[s]) penalty += UNSEEN_TOUCH;
+      // Arrivals must be seen; a departure may be hidden behind a piece in front (see HIDDEN_LEAVE).
+      const arrivals = new Set(moves.map((m) => index(m.to)));
+      const hideable = (sq: number) => (o.inFront[sq] ?? -1) >= 0 && current[o.inFront[sq]] !== 0;
+      for (const sq of hit) if (!changed[sq] && (arrivals.has(sq) || !hideable(sq))) penalty += UNSEEN_TOUCH;
       return penalty;
     };
 
@@ -238,9 +276,21 @@ export class MoveTracker {
     }
     all.sort((a, b) => b.score - a.score);
     const best = all[0];
+    const report: LookReport = {
+      changed: S.map(squareName),
+      candidates: all.slice(0, 5).map((h) => ({ moves: h.sans.join(' '), score: +h.score.toFixed(1), bad: h.bad })),
+      nothing: { score: +now.score.toFixed(1), bad: now.bad },
+      verdict: '',
+    };
+    this.lastLook = report;
 
     if (!best || best.score - now.score < o.margin || best.bad > o.tolerance) {
       // Inconclusive (a blurry look, a half-visible hand): keep any pending decision waiting.
+      report.verdict = !best
+        ? 'no legal move touches the changed squares'
+        : best.bad > o.tolerance
+          ? `best explanation still gets ${best.bad} squares wrong`
+          : 'not clearly better than "nothing happened"';
       if (now.bad > o.tolerance && (!best || best.bad > o.tolerance)) {
         this.unexplained++;
         if (this.unexplained === o.stuckAfter) return { type: 'stuck' };
@@ -251,11 +301,14 @@ export class MoveTracker {
     if (best.sans[0].startsWith('back:')) {
       const rival = all.find((h) => h.board !== best.board);
       const lead = best.score - Math.max(now.score, rival?.score ?? -Infinity);
+      report.verdict = 'take-back not clear enough yet';
       if (lead < o.lead) return null;
       if (lead < o.sure && this.pending !== best.board) {
         this.pending = best.board;
+        report.verdict = 'take-back: waiting for a second look';
         return null;
       }
+      report.verdict = 'take-back';
       this.pending = null;
       this.unexplained = 0;
       const count = Number(best.sans[0].slice(5));
@@ -269,6 +322,7 @@ export class MoveTracker {
     // Commit only the moves that every plausible explanation agrees on. During a scramble the first
     // moves become certain while the later ones are still settling, so the record keeps up.
     const plausible = all.filter((h) => h.score >= best.score - o.lead);
+    report.verdict = '"nothing happened" is still plausible';
     if (now.score >= best.score - o.lead) return null;
     let agreed = best.sans.length;
     for (const h of plausible) {
@@ -281,14 +335,17 @@ export class MoveTracker {
       // A plausible shorter explanation means the later moves are not certain yet.
       agreed = Math.min(agreed, i);
     }
+    report.verdict = 'several different explanations are plausible';
     if (agreed === 0) return null;
     const commit = best.sans.slice(0, agreed);
     const key = commit.join(' ');
     const lead = best.score - Math.max(now.score, plausible.find((h) => h.sans.slice(0, agreed).join(' ') !== key)?.score ?? -Infinity);
     if (lead < o.sure && this.pending !== key) {
       this.pending = key;
+      report.verdict = `${key}: waiting for a second look`;
       return null;
     }
+    report.verdict = `recorded ${key}`;
     this.pending = null;
     this.unexplained = 0;
     for (const san of commit) this.chess.move(san);
