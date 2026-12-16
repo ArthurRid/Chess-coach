@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { boardCorners, boardToImage, gridLines, project, type Point } from '../../input/camera/geometry';
 import { deleteAllPhotos, listPhotos, savePhoto } from '../../input/camera/photoStore';
+import { findAndSnap } from '../../input/camera/findBoard';
 import { snapOnImage } from '../../input/camera/snap';
 import { forgetSet, readBoard, savedSetHead, setUpSet, setupSamples, type BoardReading } from '../../input/camera/recognizer';
 import { CLASSES, colourOf, EMPTY, START_CLASSES } from '../../input/camera/squares';
@@ -234,6 +235,28 @@ export function CameraPage() {
     }
   }
 
+  /** Finds the board in the picture by itself, then snaps the grid onto the squares. */
+  async function findBoardNow() {
+    const still = freeze();
+    if (!still || !size) return;
+    setWorking('Looking for the board…');
+    setSnapNote('');
+    try {
+      const found = await findAndSnap(still, size.w, size.h, (c) => boardCorners(c, 0));
+      if (!found) {
+        setSnapNote('No board found. Tap its four corners instead.');
+        return;
+      }
+      setCorners(found.map((p) => ({ x: Math.min(1, Math.max(0, p.x / size.w)), y: Math.min(1, Math.max(0, p.y / size.h)) })));
+      setReading(null);
+      setSnapNote('Board found. Check that the grid sits on the squares.');
+    } catch {
+      setSnapNote('The board finder could not be loaded. Check your internet connection the first time, then try again.');
+    } finally {
+      setWorking('');
+    }
+  }
+
   const snapRef = useRef(snapGrid);
   snapRef.current = snapGrid;
   useEffect(() => {
@@ -345,7 +368,8 @@ export function CameraPage() {
   if (reading && ordered) {
     const h = boardToImage(ordered);
     reading.squares.forEach((sq, i) => {
-      const unsureHere = sq.confidence < 0.6;
+      // Unsure means unsure whether the square is empty, white or black; the piece type matters less.
+      const unsureHere = Math.max(...sq.colour) < 0.6;
       if (unsureHere) unsure++;
       if (colourOf(sq.cls) === 1) whites++;
       if (colourOf(sq.cls) === 2) blacks++;
@@ -428,8 +452,9 @@ export function CameraPage() {
   return (
     <SubPage title="Camera test">
       <p class="muted">
-        Point the phone at your board, then tap its four outer corners (where the 64 squares end, not the wooden edge). Drag a corner to
-        fine-tune it; a magnifier shows exactly where it sits. Rough taps are fine: after the 4th corner the grid snaps onto the squares by itself.
+        Point the phone at your board and tap "Find board". Or tap the board's four corners yourself (where the 64 squares end, not the
+        wooden edge); rough taps are fine, the grid snaps onto the squares by itself. Drag a corner to fine-tune it; a magnifier shows exactly
+        where it sits.
       </p>
       {error ? (
         <p class="notice warn">{error}</p>
@@ -493,11 +518,15 @@ export function CameraPage() {
         </button>
       </div>
       <div class="cam-actions">
+        <button class="btn tinted" disabled={!size || !!working} onClick={findBoardNow}>
+          Find board
+        </button>
         <button class="btn tinted" disabled={!ready || !frozen} onClick={snapGrid}>
-          Snap grid to the squares
+          Snap grid
         </button>
       </div>
       {snapNote && <p class="notice">{snapNote}</p>}
+      {working.startsWith('Looking') && <p class="notice">{working}</p>}
       <p class="muted">
         {frozen
           ? 'The picture is frozen, so moving the phone now does not matter. Tap "New picture" for a fresh one; the corners stay.'
@@ -507,8 +536,8 @@ export function CameraPage() {
 
       <h2>Read the board</h2>
       <p class="muted">
-        Tap the corners, then "Read board". Each piece it sees gets a letter (K, Q, R, B, N, P): a light circle for White, a dark circle
-        for Black. A brass ring means it is not sure. {hasSet ? 'It uses the setup for your chess set.' : 'Your chess set is not set up yet (see below).'}
+        Find the board or tap its corners, then "Read board". Each piece it sees gets a letter (K, Q, R, B, N, P): a light circle for White, a dark circle
+        for Black. A brass ring means it is not sure whether a piece is there, or of which colour. {hasSet ? 'It uses the setup for your chess set.' : 'Your chess set is not set up yet (see below).'}
       </p>
       <div class="cam-actions">
         <button class="btn primary" disabled={!ordered || !!working} onClick={readNow}>
@@ -518,11 +547,11 @@ export function CameraPage() {
           Hide letters
         </button>
       </div>
-      {working && <p class="notice">{working}</p>}
+      {working && !working.startsWith('Looking') && <p class="notice">{working}</p>}
       {reading && (unsure >= 10 || whites > 16 || blacks > 16) && (
         <p class="notice warn">
           This reading looks wrong{whites > 16 || blacks > 16 ? ' (more than 16 pieces of one colour)' : ''}. The grid may be off: check
-          that the lines sit on the squares, tap "Snap grid to the squares" or drag a corner, then read again.
+          that the lines sit on the squares, tap "Snap grid" or drag a corner, then read again.
         </p>
       )}
       {reading && (

@@ -19,7 +19,7 @@ Chess Coach is licensed under the GNU General Public License v3.0 or later (see 
 
 ## Camera model
 
-`public/models/board-v1.onnx` and `board-v1-head.json` are the camera recogniser. They were trained by this project; the data and starting weights they come from are listed, with their licences, in `public/models/MODEL-LICENCE.txt`. Because one of the training datasets is CC BY-NC-SA 4.0, the model files themselves are under CC BY-NC-SA 4.0 (non-commercial), not GPL.
+`public/models/board-v1.onnx` and `board-v1-head.json` are the camera recogniser; `corners-v1.onnx` finds the board in a photo. They were trained by this project; the data and starting weights they come from are listed, with their licences, in `public/models/MODEL-LICENCE.txt`. Because one of the training datasets is CC BY-NC-SA 4.0, the model files themselves are under CC BY-NC-SA 4.0 (non-commercial), not GPL.
 
 ## Code derived from Lichess
 
