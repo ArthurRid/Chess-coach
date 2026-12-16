@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { boardCorners, boardToImage, gridLines, project, type Point } from '../../input/camera/geometry';
 import { deleteAllPhotos, listPhotos, savePhoto } from '../../input/camera/photoStore';
+import { snapOnImage } from '../../input/camera/snap';
 import { forgetSet, readBoard, savedSetHead, setUpSet, setupSamples, type BoardReading } from '../../input/camera/recognizer';
 import { CLASSES, colourOf, EMPTY, START_CLASSES } from '../../input/camera/squares';
 import { makeZip } from '../../input/camera/zip';
@@ -59,9 +60,13 @@ export function CameraPage() {
   const [count, setCount] = useState(0);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [reading, setReading] = useState<{ result: BoardReading; still: string } | null>(null);
+  const [reading, setReading] = useState<BoardReading | null>(null);
+  // The picture the corners are tapped on. Tapping freezes the camera, so moving the phone afterwards cannot shift the grid.
+  const [frozen, setFrozen] = useState<{ canvas: HTMLCanvasElement; url: string } | null>(null);
   const [working, setWorking] = useState('');
   const [setupPhotos, setSetupPhotos] = useState<Float32Array[][]>([]);
+  const [snapNote, setSnapNote] = useState('');
+  const snapAfterTap = useRef(false);
   const [hasSet, setHasSet] = useState(() => savedSetHead() !== null);
 
   useEffect(() => {
@@ -127,9 +132,23 @@ export function CameraPage() {
     return best;
   }
 
+  function freeze(): HTMLCanvasElement | null {
+    if (frozen) return frozen.canvas;
+    const canvas = grabLive();
+    if (!canvas) return null;
+    setFrozen({ canvas, url: canvas.toDataURL('image/jpeg', 0.9) });
+    return canvas;
+  }
+
+  function unfreeze() {
+    setFrozen(null);
+    setReading(null);
+  }
+
   function onDown(e: PointerEvent) {
     const p = toFraction(e);
     if (!p) return;
+    const still = freeze();
     const i = nearest(e);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     setReading(null);
@@ -137,17 +156,18 @@ export function CameraPage() {
       setDragging(i);
     } else if (corners.length < 4) {
       setCorners([...corners, p]);
+      snapAfterTap.current = corners.length === 3;
       setDragging(corners.length);
     } else {
       return;
     }
     setLoupeAt(p);
-    requestAnimationFrame(() => drawLoupe(p));
+    requestAnimationFrame(() => drawLoupe(p, still));
   }
 
   /** Draws a magnified view of the camera around point p, so corners can be placed precisely under a finger. */
-  function drawLoupe(p: Point) {
-    const v = video.current;
+  function drawLoupe(p: Point, still: HTMLCanvasElement | null = frozen?.canvas ?? null) {
+    const v = still ?? video.current;
     const c = loupe.current;
     if (!v || !c || !size) return;
     const ctx = c.getContext('2d');
@@ -177,7 +197,50 @@ export function CameraPage() {
   function onUp() {
     setDragging(null);
     setLoupeAt(null);
+    if (snapAfterTap.current) {
+      snapAfterTap.current = false;
+      // Wait for the 4th corner to be stored before snapping.
+      setTimeout(() => document.dispatchEvent(new Event('cam-snap')), 0);
+    } else {
+      setSnapNote('');
+    }
   }
+
+  /** Slides the grid onto the real squares. Runs once after the 4th corner, and when "Snap grid" is pressed. */
+  function snapGrid() {
+    const still = frozen?.canvas;
+    if (!still || !size || corners.length !== 4) return;
+    try {
+      const raw = corners.map((c) => ({ x: c.x * size.w, y: c.y * size.h }));
+      const tapped = boardCorners(raw, turn);
+      const snapped = snapOnImage(still, size.w, size.h, tapped);
+      const moved = Math.max(...snapped.map((p, i) => Math.hypot(p.x - tapped[i].x, p.y - tapped[i].y)));
+      const square = Math.hypot(tapped[1].x - tapped[0].x, tapped[1].y - tapped[0].y) / 8;
+      // Put each snapped corner back in the slot it was tapped in, so "Turn grid" keeps meaning the same.
+      const next = [...corners];
+      tapped.forEach((t, k) => {
+        const slot = raw.findIndex((p) => p.x === t.x && p.y === t.y);
+        if (slot >= 0) next[slot] = { x: Math.min(1, Math.max(0, snapped[k].x / size.w)), y: Math.min(1, Math.max(0, snapped[k].y / size.h)) };
+      });
+      setCorners(next);
+      setReading(null);
+      setSnapNote(
+        moved < square * 0.1
+          ? 'The grid already sat on the squares.'
+          : 'The grid was moved onto the squares. Check it, and drag a corner if it is still off.',
+      );
+    } catch {
+      setSnapNote('');
+    }
+  }
+
+  const snapRef = useRef(snapGrid);
+  snapRef.current = snapGrid;
+  useEffect(() => {
+    const run = () => snapRef.current();
+    document.addEventListener('cam-snap', run);
+    return () => document.removeEventListener('cam-snap', run);
+  }, []);
 
   const ready = corners.length === 4 && size !== null;
   let ordered: Point[] | null = null;
@@ -204,8 +267,12 @@ export function CameraPage() {
     }
   }
 
-  /** The current camera picture, full size. */
+  /** The frozen picture, or else the current camera picture, full size. */
   function grab(): HTMLCanvasElement | null {
+    return frozen?.canvas ?? grabLive();
+  }
+
+  function grabLive(): HTMLCanvasElement | null {
     const v = video.current;
     if (!v || !size) return null;
     const canvas = document.createElement('canvas');
@@ -223,8 +290,8 @@ export function CameraPage() {
     setWorking(`Reading the board… ${firstLoad}`);
     setMessage('');
     try {
-      const result = await readBoard(canvas, size.w, size.h, ordered);
-      setReading({ result, still: canvas.toDataURL('image/jpeg', 0.85) });
+      if (!frozen) setFrozen({ canvas, url: canvas.toDataURL('image/jpeg', 0.9) });
+      setReading(await readBoard(canvas, size.w, size.h, ordered));
     } catch {
       setMessage('The board could not be read. Check your internet connection the first time, then try again.');
     } finally {
@@ -242,6 +309,7 @@ export function CameraPage() {
       const photos = [...setupPhotos, samples];
       if (photos.length < 2) {
         setSetupPhotos(photos);
+        unfreeze();
         setMessage("Setup photo 1 saved. Now go to Black's side, tap the corners again, check a1, and take setup photo 2.");
       } else {
         setWorking('Adapting the recogniser to your set…');
@@ -272,11 +340,15 @@ export function CameraPage() {
   let startRight = 0;
   let startColourRight = 0;
   let unsure = 0;
+  let whites = 0;
+  let blacks = 0;
   if (reading && ordered) {
     const h = boardToImage(ordered);
-    reading.result.squares.forEach((sq, i) => {
+    reading.squares.forEach((sq, i) => {
       const unsureHere = sq.confidence < 0.6;
       if (unsureHere) unsure++;
+      if (colourOf(sq.cls) === 1) whites++;
+      if (colourOf(sq.cls) === 2) blacks++;
       if (sq.cls === START_CLASSES[i]) startRight++;
       if (colourOf(sq.cls) === colourOf(START_CLASSES[i])) startColourRight++;
       if (sq.cls === EMPTY && !unsureHere) return;
@@ -309,7 +381,8 @@ export function CameraPage() {
       });
       setCount((n) => n + 1);
       setPosition(null);
-      setMessage('Photo saved on this phone. Choose what is on the board again before the next photo.');
+      unfreeze();
+      setMessage('Photo saved on this phone. The camera is live again. Choose what is on the board again before the next photo.');
     } catch {
       setMessage('The photo could not be saved. Please try again.');
     } finally {
@@ -356,14 +429,14 @@ export function CameraPage() {
     <SubPage title="Camera test">
       <p class="muted">
         Point the phone at your board, then tap its four outer corners (where the 64 squares end, not the wooden edge). Drag a corner to
-        fine-tune it; a magnifier shows exactly where it sits. The grid should sit exactly on the squares.
+        fine-tune it; a magnifier shows exactly where it sits. Rough taps are fine: after the 4th corner the grid snaps onto the squares by itself.
       </p>
       {error ? (
         <p class="notice warn">{error}</p>
       ) : (
         <div class="cam-frame" ref={frame} style={{ aspectRatio: aspect }}>
           <video ref={video} playsInline muted autoPlay />
-          {reading && <img class="cam-still" src={reading.still} alt="" />}
+          {frozen && <img class="cam-still" src={frozen.url} alt="" />}
           {size && (
             <svg
               viewBox={`0 0 ${size.w} ${size.h}`}
@@ -415,7 +488,21 @@ export function CameraPage() {
         <button class="btn tinted" disabled={!ready} onClick={() => setTurn((t) => (t + 1) % 4)}>
           Turn grid
         </button>
+        <button class="btn tinted" disabled={!frozen} onClick={unfreeze}>
+          New picture
+        </button>
       </div>
+      <div class="cam-actions">
+        <button class="btn tinted" disabled={!ready || !frozen} onClick={snapGrid}>
+          Snap grid to the squares
+        </button>
+      </div>
+      {snapNote && <p class="notice">{snapNote}</p>}
+      <p class="muted">
+        {frozen
+          ? 'The picture is frozen, so moving the phone now does not matter. Tap "New picture" for a fresh one; the corners stay.'
+          : 'Touching the picture freezes it, so the grid stays on the board even if the phone moves.'}
+      </p>
       {ready && <p class="muted">Check that a1 is on White's left-hand corner. If not, tap "Turn grid".</p>}
 
       <h2>Read the board</h2>
@@ -428,10 +515,16 @@ export function CameraPage() {
           Read board
         </button>
         <button class="btn tinted" disabled={!reading} onClick={() => setReading(null)}>
-          Back to camera
+          Hide letters
         </button>
       </div>
       {working && <p class="notice">{working}</p>}
+      {reading && (unsure >= 10 || whites > 16 || blacks > 16) && (
+        <p class="notice warn">
+          This reading looks wrong{whites > 16 || blacks > 16 ? ' (more than 16 pieces of one colour)' : ''}. The grid may be off: check
+          that the lines sit on the squares, tap "Snap grid to the squares" or drag a corner, then read again.
+        </p>
+      )}
       {reading && (
         <p class="muted">
           Not sure about {unsure} of 64 squares. If this is the starting position, {startRight} of 64 squares are right ({startColourRight} of
