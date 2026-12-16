@@ -327,3 +327,12 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .cam-list { margin: 8px 0; padding-left: 20px; color: var(--text-2); }
 .cam-list li { margin: 5px 0; }
 .cam-loupe { position: absolute; top: 8px; width: 120px; height: 120px; border-radius: 50%; border: 2px solid var(--brass); pointer-events: none; background: #000; }
+.cam-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.cam-mark text { font-weight: 800; }
+.cam-mark.c1 circle { fill: #F2ECE0; stroke: #15130F; }
+.cam-mark.c1 text { fill: #15130F; }
+.cam-mark.c2 circle { fill: #15130F; stroke: #F2ECE0; }
+.cam-mark.c2 text { fill: #F2ECE0; }
+.cam-mark.c0 circle { fill: #15130F; stroke: var(--brass); }
+.cam-mark.c0 text { fill: var(--brass); }
+.cam-mark.unsure circle { stroke: var(--brass); stroke-width: 4px; }

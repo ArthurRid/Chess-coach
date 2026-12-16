@@ -15,6 +15,11 @@ Chess Coach is licensed under the GNU General Public License v3.0 or later (see 
 | Manrope typeface (via @fontsource/manrope 5.3.2) | Interface text, self-hosted; licence text in `public/licences/Manrope-OFL.txt` | SIL OFL-1.1, (c) The Manrope Project Authors | https://github.com/googlefonts/manrope |
 | Newsreader typeface (via @fontsource/newsreader 5.3.1) | Headlines and big numbers, self-hosted; licence text in `public/licences/Newsreader-OFL.txt` | SIL OFL-1.1, (c) The Newsreader Project Authors | https://github.com/productiontype/Newsreader |
 | Fontsource | Packaging of the two typefaces (CSS) | MIT | https://github.com/fontsource/font-files |
+| ONNX Runtime Web 1.31.1 | Runs the camera recogniser on the phone (WebAssembly); licence text in `public/licences/onnxruntime-MIT.txt` | MIT, (c) Microsoft Corporation | https://github.com/microsoft/onnxruntime |
+
+## Camera model
+
+`public/models/board-v1.onnx` and `board-v1-head.json` are the camera recogniser. They were trained by this project; the data and starting weights they come from are listed, with their licences, in `public/models/MODEL-LICENCE.txt`. Because one of the training datasets is CC BY-NC-SA 4.0, the model files themselves are under CC BY-NC-SA 4.0 (non-commercial), not GPL.
 
 ## Code derived from Lichess
 

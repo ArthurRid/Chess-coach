@@ -7,6 +7,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { boardCorners, boardToImage, gridLines, project, type Point } from '../../input/camera/geometry';
 import { deleteAllPhotos, listPhotos, savePhoto } from '../../input/camera/photoStore';
+import { forgetSet, readBoard, savedSetHead, setUpSet, setupSamples, type BoardReading } from '../../input/camera/recognizer';
+import { CLASSES, colourOf, EMPTY, START_CLASSES } from '../../input/camera/squares';
 import { makeZip } from '../../input/camera/zip';
 import { SubPage } from '../components/SubPage';
 import { shareOrDownload } from '../files';
@@ -57,6 +59,10 @@ export function CameraPage() {
   const [count, setCount] = useState(0);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState<{ result: BoardReading; still: string } | null>(null);
+  const [working, setWorking] = useState('');
+  const [setupPhotos, setSetupPhotos] = useState<Float32Array[][]>([]);
+  const [hasSet, setHasSet] = useState(() => savedSetHead() !== null);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -126,6 +132,7 @@ export function CameraPage() {
     if (!p) return;
     const i = nearest(e);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setReading(null);
     if (i !== null) {
       setDragging(i);
     } else if (corners.length < 4) {
@@ -197,15 +204,97 @@ export function CameraPage() {
     }
   }
 
+  /** The current camera picture, full size. */
+  function grab(): HTMLCanvasElement | null {
+    const v = video.current;
+    if (!v || !size) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = size.w;
+    canvas.height = size.h;
+    canvas.getContext('2d')!.drawImage(v, 0, 0, size.w, size.h);
+    return canvas;
+  }
+
+  const firstLoad = 'The first time, the recogniser (about 19 MB) is loaded, which can take a little while.';
+
+  async function readNow() {
+    const canvas = grab();
+    if (!canvas || !size || !ordered) return;
+    setWorking(`Reading the board… ${firstLoad}`);
+    setMessage('');
+    try {
+      const result = await readBoard(canvas, size.w, size.h, ordered);
+      setReading({ result, still: canvas.toDataURL('image/jpeg', 0.85) });
+    } catch {
+      setMessage('The board could not be read. Check your internet connection the first time, then try again.');
+    } finally {
+      setWorking('');
+    }
+  }
+
+  async function addSetupPhoto() {
+    const canvas = grab();
+    if (!canvas || !size || !ordered) return;
+    setWorking(`Learning from this photo… ${firstLoad}`);
+    setMessage('');
+    try {
+      const samples = await setupSamples(canvas, size.w, size.h, ordered);
+      const photos = [...setupPhotos, samples];
+      if (photos.length < 2) {
+        setSetupPhotos(photos);
+        setMessage("Setup photo 1 saved. Now go to Black's side, tap the corners again, check a1, and take setup photo 2.");
+      } else {
+        setWorking('Adapting the recogniser to your set…');
+        await new Promise((r) => setTimeout(r, 30));
+        await setUpSet(photos.flat());
+        setSetupPhotos([]);
+        setHasSet(true);
+        setReading(null);
+        setMessage('Your chess set is set up on this phone. "Read board" now uses it.');
+      }
+    } catch {
+      setMessage('The setup did not work. Please try again.');
+    } finally {
+      setWorking('');
+    }
+  }
+
+  function removeSet() {
+    if (!confirm('Forget the setup for your chess set? The recogniser goes back to how it was before. Your photos and games are not affected.')) return;
+    forgetSet();
+    setHasSet(false);
+    setSetupPhotos([]);
+    setReading(null);
+    setMessage('The chess set setup was removed.');
+  }
+
+  let marks: Array<{ p: Point; text: string; colour: 0 | 1 | 2; unsure: boolean }> = [];
+  let startRight = 0;
+  let startColourRight = 0;
+  let unsure = 0;
+  if (reading && ordered) {
+    const h = boardToImage(ordered);
+    reading.result.squares.forEach((sq, i) => {
+      const unsureHere = sq.confidence < 0.6;
+      if (unsureHere) unsure++;
+      if (sq.cls === START_CLASSES[i]) startRight++;
+      if (colourOf(sq.cls) === colourOf(START_CLASSES[i])) startColourRight++;
+      if (sq.cls === EMPTY && !unsureHere) return;
+      marks.push({
+        p: project(h, { x: (i % 8) + 0.5, y: Math.floor(i / 8) + 0.5 }),
+        text: sq.cls === EMPTY ? '?' : CLASSES[sq.cls].toUpperCase(),
+        colour: colourOf(sq.cls),
+        unsure: unsureHere,
+      });
+    });
+  }
+
   async function save() {
     const v = video.current;
     if (!v || !size || !ordered || !position) return;
     setBusy(true);
     try {
-      const canvas = document.createElement('canvas');
-      canvas.width = size.w;
-      canvas.height = size.h;
-      canvas.getContext('2d')!.drawImage(v, 0, 0, size.w, size.h);
+      const canvas = grab()!;
       const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
       if (!image) throw new Error('no image');
       const sideText = { white: "White's side", black: "Black's side", left: 'left side', right: 'right side', corner: 'a corner' }[side];
@@ -274,6 +363,7 @@ export function CameraPage() {
       ) : (
         <div class="cam-frame" ref={frame} style={{ aspectRatio: aspect }}>
           <video ref={video} playsInline muted autoPlay />
+          {reading && <img class="cam-still" src={reading.still} alt="" />}
           {size && (
             <svg
               viewBox={`0 0 ${size.w} ${size.h}`}
@@ -286,7 +376,15 @@ export function CameraPage() {
               {lines.map(([a, b], i) => (
                 <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="cam-grid" stroke-width={stroke} />
               ))}
-              {labels.map(([name, p]) => (
+              {marks.map((m, i) => (
+                <g key={`m${i}`} class={`cam-mark c${m.colour}${m.unsure ? ' unsure' : ''}`}>
+                  <circle cx={m.p.x} cy={m.p.y} r={size.w / 40} stroke-width={stroke} />
+                  <text x={m.p.x} y={m.p.y} font-size={size.w / 36} text-anchor="middle" dominant-baseline="central">
+                    {m.text}
+                  </text>
+                </g>
+              ))}
+              {!reading && labels.map(([name, p]) => (
                 <text key={name} x={p.x} y={p.y} class="cam-label" font-size={size.w / 28} text-anchor="middle" dominant-baseline="central">
                   {name}
                 </text>
@@ -319,6 +417,45 @@ export function CameraPage() {
         </button>
       </div>
       {ready && <p class="muted">Check that a1 is on White's left-hand corner. If not, tap "Turn grid".</p>}
+
+      <h2>Read the board</h2>
+      <p class="muted">
+        Tap the corners, then "Read board". Each piece it sees gets a letter (K, Q, R, B, N, P): a light circle for White, a dark circle
+        for Black. A brass ring means it is not sure. {hasSet ? 'It uses the setup for your chess set.' : 'Your chess set is not set up yet (see below).'}
+      </p>
+      <div class="cam-actions">
+        <button class="btn primary" disabled={!ordered || !!working} onClick={readNow}>
+          Read board
+        </button>
+        <button class="btn tinted" disabled={!reading} onClick={() => setReading(null)}>
+          Back to camera
+        </button>
+      </div>
+      {working && <p class="notice">{working}</p>}
+      {reading && (
+        <p class="muted">
+          Not sure about {unsure} of 64 squares. If this is the starting position, {startRight} of 64 squares are right ({startColourRight} of
+          64 for empty, white or black).
+        </p>
+      )}
+
+      <h2>Set up your chess set</h2>
+      <p class="muted">
+        Every chess set looks a bit different. Two photos of the starting position teach the recogniser what yours looks like. Put the pieces
+        in the starting position, take setup photo 1 from White's side and setup photo 2 from Black's side. Tap the corners and check a1
+        for each photo. Nothing leaves this phone.
+      </p>
+      <p>{hasSet ? 'Your chess set is set up on this phone.' : setupPhotos.length === 1 ? 'Setup photo 1 of 2 done.' : 'Not set up yet.'}</p>
+      <div class="cam-actions">
+        <button class="btn tinted" disabled={!ordered || !!working} onClick={addSetupPhoto}>
+          {`Use as setup photo ${setupPhotos.length + 1} of 2`}
+        </button>
+        {hasSet && (
+          <button class="btn danger" disabled={!!working} onClick={removeSet}>
+            Forget set
+          </button>
+        )}
+      </div>
 
       <h2>Describe the photo</h2>
       <div class="cam-field">

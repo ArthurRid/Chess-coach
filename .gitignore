@@ -4,3 +4,4 @@ public/engine/
 coverage/
 .DS_Store
 *.local
+public/ort/

@@ -1,0 +1,26 @@
+Chess Coach camera model (board-v1.onnx, board-v1-head.json)
+=============================================================
+
+This model reads each square of a chessboard photo (empty, or which piece).
+It was trained by the Chess Coach project. The model files are licensed under
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0),
+https://creativecommons.org/licenses/by-nc-sa/4.0/ , because they are partly
+derived from the ChessReD dataset below. They may not be used commercially.
+The rest of Chess Coach is GPL-3.0-or-later.
+
+Trained with:
+
+1. ChessReD (Chess Recognition Dataset), ChessReD2K subset.
+   Athanasios Masouris and Jan van Gemert, Delft University of Technology.
+   "End-to-End Chess Recognition", VISAPP 2024.
+   https://data.4tu.nl/datasets/99b5c721-280b-450b-b058-b2900b69a90f
+   Licence: CC BY-NC-SA 4.0. Changes: photos were cut into per-square tiles.
+
+2. samryan18/chess-dataset, https://github.com/samryan18/chess-dataset
+   Licence: MIT.
+
+3. Starting weights: MobileNetV3-Small ImageNet weights from torchvision,
+   https://github.com/pytorch/vision , licence BSD-3-Clause.
+
+4. Computer-generated chessboard images rendered by this project with Blender
+   (https://www.blender.org, GPL; the rendered images are our own).
