@@ -61,6 +61,8 @@ export interface StartResult {
 
 /** Height of the flattest square, as a share of the picture height: below this, far squares are too small to read. */
 const MIN_SQUARE = 0.018;
+/** How long most of the board may look different (an arm held over it) before the app decides the board moved. */
+const BUMP_MS = 4000;
 
 function smallestSquare(corners: Point[]): number {
   const H = boardToImage(corners);
@@ -263,6 +265,8 @@ export class CameraRecorder {
   private status: RecorderStatus['kind'] = 'watching';
   private lastRefind = -Infinity;
   private lostBeeped = false;
+  /** When most of the board started to look different without settling back (-1: it does not). */
+  private bigSince = -1;
   /** Looks in a row that changed something but gave no answer. */
   private fruitless = 0;
 
@@ -350,6 +354,15 @@ export class CameraRecorder {
 
   private async look(settled: Settled, now: number) {
     if (settled.bumped) {
+      // Most of the board looks different. Usually that is an arm held still over the board
+      // (from a low side view an arm covers half the picture of the board), so wait for it to
+      // go. Only when it stays that way for a while has the phone or board really moved.
+      if (this.bigSince < 0) this.bigSince = now;
+      if (now - this.bigSince < BUMP_MS) {
+        this.setStatus({ kind: 'moving' });
+        this.watcher.lookAgain();
+        return;
+      }
       this.setStatus({ kind: 'bumped' });
       if (now - this.lastRefind > 3000) {
         this.lastRefind = now;
@@ -357,6 +370,7 @@ export class CameraRecorder {
       } else this.watcher.lookAgain();
       return;
     }
+    this.bigSince = -1;
     const S = settled.changed.flatMap((c, s) => (c ? [s] : []));
     if (S.length === 0) {
       if (this.status !== 'stuck') this.setStatus({ kind: 'watching' });
