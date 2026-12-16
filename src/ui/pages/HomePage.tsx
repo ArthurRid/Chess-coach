@@ -6,6 +6,7 @@ import { boardStateFor } from '../../board/legal';
 import type { BoardState } from '../../board/types';
 import { replay } from '../../core/game/model';
 import { needsBackup } from '../backup';
+import { HomeScreenTip } from '../components/HomeScreenTip';
 import { GameRow } from '../components/GameRow';
 import { Icon } from '../components/Icon';
 import { Mark, kindOf } from '../components/Mark';
@@ -120,6 +121,7 @@ export function HomePage() {
       </div>
 
       <div class="pad">
+        {all && <HomeScreenTip hasGames={all.length > 0} />}
         {next && (
           <div class={`upnext${next.board ? '' : ' no-thumb'}`}>
             {next.board && (
