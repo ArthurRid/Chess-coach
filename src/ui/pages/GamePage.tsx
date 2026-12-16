@@ -8,17 +8,19 @@ import { automaticEnding, replay, toPgn, type GameResult, type SavedGame } from 
 import { Icon } from '../components/Icon';
 import { NavBar } from '../components/NavBar';
 import { Sheet } from '../components/Sheet';
+import { GLYPH, PromotionSheet } from '../components/PromotionSheet';
 import { safeFilename, shareOrDownload } from '../files';
-import { getStore } from '../store';
-import { dayLabel, ENGINE_ID, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
-import { isComplete, isUsable, type StoredAnalysis } from '../../core/review/analysis';
+import { analyseDuringGame, getStore } from '../store';
+import { createEngine } from '../../engine';
+import { BackgroundAnalyser } from '../../core/review/background';
+import { dayLabel, savedReview, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
+import { isComplete, type StoredAnalysis } from '../../core/review/analysis';
 
 type SaveState = 'saved' | 'saving' | 'failed';
 
 const START: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 // U+FE0E asks iOS to draw these as text, not emoji.
-const GLYPH: Record<string, string> = { p: '♟︎', n: '♞︎', b: '♝︎', r: '♜︎', q: '♛︎' };
 
 /** Pieces each side has taken, and the material balance, from the board in a FEN. */
 function captured(fen: string) {
@@ -63,12 +65,31 @@ export function GamePage(props: { id: string }) {
       if (g?.myColor === 'black') setOrientation('black');
       if (g) {
         const a = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
-        setAnalysed(isUsable(a, g.moves, ENGINE_ID) && isComplete(a!));
+        setAnalysed(!!savedReview(a, g.moves) && isComplete(a!));
       }
     })();
   }, [props.id]);
 
   const chess = useMemo(() => (game ? replay(game) : new Chess()), [game]);
+
+  // Quiet analysis while the game is played, so the review is ready soon after it ends.
+  // Only for games that were still going when this screen opened; nothing is shown here.
+  const analyser = useRef<BackgroundAnalyser | null>(null);
+  const wasLive = useRef<boolean | null>(null);
+  if (game && wasLive.current === null) wasLive.current = !game.finished;
+  useEffect(() => () => analyser.current?.close(), []);
+  const movesKey = game ? `${game.moves.join(' ')}${game.finished ? ' #' : ''}` : '';
+  useEffect(() => {
+    if (!game || !wasLive.current || game.moves.length === 0 || !analyseDuringGame()) return;
+    analyser.current ??= new BackgroundAnalyser({
+      createEngine: () => createEngine(),
+      load: async () => (await (await getStore()).getAnalysis(game.id)) as StoredAnalysis | undefined,
+      save: async (a) => (await getStore()).saveAnalysis(game.id, a),
+      onComplete: () => setAnalysed(true),
+      onError: () => undefined, // the review screen analyses again if needed
+    });
+    analyser.current.update(game.moves, game.finished);
+  }, [movesKey]);
 
   if (game === undefined) return <div class="screen" />;
   if (game === null)
@@ -310,30 +331,7 @@ export function GamePage(props: { id: string }) {
         </div>
       </div>
 
-      {promotion && (
-        <Sheet label="Promote to" onClose={() => setPromotion(null)}>
-          <div class="head">
-            <span class="ttl">Promote to</span>
-          </div>
-          <div class="stack">
-            {(
-              [
-                ['q', 'Queen'],
-                ['r', 'Rook'],
-                ['b', 'Bishop'],
-                ['n', 'Knight'],
-              ] as const
-            ).map(([p, label]) => (
-              <button key={p} class="btn" onClick={() => play(promotion.from, promotion.to, p)}>
-                {GLYPH[p]} {label}
-              </button>
-            ))}
-            <button class="btn" onClick={() => setPromotion(null)}>
-              Cancel
-            </button>
-          </div>
-        </Sheet>
-      )}
+      {promotion && <PromotionSheet onChoose={(p) => play(promotion.from, promotion.to, p)} onCancel={() => setPromotion(null)} />}
       {sheet === 'finish' && <EndGameSheet game={game} onChoose={finish} onCancel={() => setSheet(null)} />}
       {moreSheet}
     </div>

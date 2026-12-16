@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:lichess": "LICHESS_AGREEMENT=1 vitest run tests/slow",
     "copy-ort": "node scripts/copy-ort.mjs"
   },
   "dependencies": {

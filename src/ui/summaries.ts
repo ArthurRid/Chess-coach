@@ -10,7 +10,12 @@ import { isComplete, isUsable, type StoredAnalysis } from '../core/review/analys
 import { buildReport, type GameReport, type MoveReview } from '../core/review/report';
 import type { GameStore } from '../storage/types';
 
-export const ENGINE_ID = 'stockfish-19.0.2-lite-single';
+import { ENGINE_IDS } from '../engine';
+
+/** A stored review can be shown if it was made by any engine build we ship (full or lite). */
+export function savedReview(stored: StoredAnalysis | undefined, moves: ReadonlyArray<string>): StoredAnalysis | undefined {
+  return ENGINE_IDS.map((id) => (isUsable(stored, moves, id) ? stored : undefined)).find(Boolean);
+}
 
 export type Outcome = 'won' | 'lost' | 'draw' | 'playing' | 'other';
 
@@ -77,7 +82,7 @@ export async function loadSummaries(store: GameStore): Promise<GameSummary[]> {
   return Promise.all(
     games.map(async (g) => {
       const stored = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
-      return summarise(g, isUsable(stored, g.moves, ENGINE_ID) ? stored : undefined);
+      return summarise(g, savedReview(stored, g.moves));
     }),
   );
 }

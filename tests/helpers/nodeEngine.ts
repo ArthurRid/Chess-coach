@@ -5,9 +5,10 @@ import { LineCollector, parseBestMove, parseInfo } from '../../src/engine/uci';
 
 const require = createRequire(import.meta.url);
 
-export function nodeStockfish(): Engine {
+/** STOCKFISH_FLAVOR=full uses the full 99 MB build (as on the phone); default is lite, which is faster for tests. */
+export function nodeStockfish(flavor: 'full' | 'lite' = process.env.STOCKFISH_FLAVOR === 'full' ? 'full' : 'lite'): Engine {
   let onLine: (line: string) => void = () => undefined;
-  const sf = require('stockfish')('lite-single', (line: string) => onLine(line));
+  const sf = require('stockfish')(flavor === 'full' ? 'single' : 'lite-single', (line: string) => onLine(line));
   let queue: Promise<unknown> = Promise.resolve();
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const next = queue.then(task, task);
@@ -23,7 +24,9 @@ export function nodeStockfish(): Engine {
     });
   const ready = waitFor(['uci'], (l) => l === 'uciok');
   return {
-    info: { name: 'Stockfish 19 lite (Node)', id: 'stockfish-19.0.2-lite-single' },
+    info: flavor === 'full'
+      ? { name: 'Stockfish 19 (Node)', id: 'stockfish-19.0.2-single' }
+      : { name: 'Stockfish 19 lite (Node)', id: 'stockfish-19.0.2-lite-single' },
     newGame: () => enqueue(async () => { await ready; await waitFor(['ucinewgame', 'isready'], (l) => l === 'readyok'); }),
     analyse: (fen: string, limits: SearchLimits) =>
       enqueue(async () => {

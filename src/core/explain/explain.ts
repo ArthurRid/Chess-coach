@@ -88,7 +88,7 @@ export function explainMove(m: MoveReview, names: Names): Explanation {
           : '';
     result.whyBad = target
       ? `After ${m.san}, ${names.opponent} can play ${reply.sans[0]}${target}.`
-      : `${m.san} gives ${names.opponent} the better game. The engine expects ${line(reply.sans, 4)}.`;
+      : `The engine can't point to one simple reason, such as lost material or a direct threat. Its main line after ${m.san} is ${line(reply.sans, 4)}.`;
   }
 
   // 2. What the opponent was threatening before the move, and whether the move dealt with it.

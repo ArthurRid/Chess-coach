@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { StockfishEngine } from '../../engine/stockfish';
+import { activeFlavor, createEngine, ENGINES, fullEngineFailure, preferredFlavor, setPreferredFlavor, type EngineFlavor } from '../../engine';
 import type { Engine } from '../../engine/types';
 import {
   LICHESS_NODES,
@@ -11,6 +11,7 @@ import {
   type SearchMeasurement,
 } from '../../benchmark/benchmark';
 import { keepScreenAwake } from '../wakeLock';
+import { analyseDuringGame, setAnalyseDuringGame } from '../store';
 import { SubPage } from '../components/SubPage';
 
 type Status = 'idle' | 'running' | 'done' | 'error';
@@ -28,14 +29,35 @@ export function BenchmarkPage() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const engineRef = useRef<Engine | null>(null);
+  const [flavor, setFlavor] = useState<EngineFlavor>(preferredFlavor());
+  const [failure, setFailure] = useState<string | null>(() => {
+    activeFlavor(); // notices a full engine that crashed the page last time
+    return fullEngineFailure();
+  });
+  const [engineName, setEngineName] = useState('');
+  const [duringGame, setDuringGame] = useState(analyseDuringGame());
+
+  function choose(f: EngineFlavor) {
+    setPreferredFlavor(f);
+    setFlavor(f);
+    setFailure(null);
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    setLoadMs(null);
+  }
 
   useEffect(() => () => engineRef.current?.dispose(), []);
 
   async function getEngine(): Promise<Engine> {
     if (engineRef.current) return engineRef.current;
     const started = performance.now();
-    const engine = await StockfishEngine.create();
+    const engine = await createEngine({
+      onDownload: (loaded, total) =>
+        setStep(`Downloading the full engine: ${Math.round(loaded / 1e6)} of ${total ? Math.round(total / 1e6) : ENGINES.full.sizeMb} MB…`),
+    });
     setLoadMs(Math.round(performance.now() - started));
+    setEngineName(engine.info.name);
+    setFailure(fullEngineFailure());
     engineRef.current = engine;
     return engine;
   }
@@ -94,7 +116,7 @@ export function BenchmarkPage() {
     const lines = [
       'Chess Coach speed test',
       `Device: ${navigator.userAgent}`,
-      `Engine: Stockfish 19 lite (single-threaded)`,
+      `Engine: ${engineName || ENGINES[activeFlavor()].name} (single-threaded)`,
       `Engine load: ${loadMs ?? '?'} ms`,
       ...searches.map(
         (s) => `${s.name} [${describeLimits(s.limits)}]: ${seconds(s.timeMs)}, depth ${s.depth}, ${knps(s.nps)} positions/s`,
@@ -122,9 +144,6 @@ export function BenchmarkPage() {
     setCopied(true);
   }
 
-  const oneLine = searches.find((s) => s.name === 'Middlegame' && s.limits.nodes && s.limits.multiPv === 1);
-  const threeLines = searches.find((s) => s.limits.multiPv === 3);
-  const multiPvFactor = oneLine && threeLines ? threeLines.timeMs / oneLine.timeMs : null;
 
   return (
     <SubPage title="Engine speed test">
@@ -133,8 +152,52 @@ export function BenchmarkPage() {
         app open and the screen on while it runs. The quick test takes under a minute.
       </p>
       <p class="muted">
-        "1 million positions" is the amount of searching Lichess's own server analysis does for every move.
+        "1 million positions" is the amount of searching Lichess's own server analysis does for every move. The app uses the
+        same amount.
       </p>
+
+      <h2>Engine</h2>
+      <p class="muted">
+        Full Stockfish 19 is the strongest: in tests it agreed with Lichess's marks more often (93 in 100 moves, against 91 for the
+        lighter one), but it takes about twice as long and needs a one-time {ENGINES.full.sizeMb} MB download. If it doesn't fit in the
+        phone's memory, the app switches to the lighter one by itself.
+      </p>
+      <div class="segmented" role="radiogroup" aria-label="Engine">
+        {(['full', 'lite'] as const).map((f) => (
+          <button key={f} role="radio" aria-checked={flavor === f} class={flavor === f ? 'on' : ''} onClick={() => choose(f)}>
+            {f === 'full' ? 'Full (best)' : 'Lighter (faster)'}
+          </button>
+        ))}
+      </div>
+      {flavor === 'full' && failure && (
+        <p class="notice warn">
+          The full engine couldn't run on this phone, so the lighter one is used. Reason: {failure} Tap "Full (best)" to try again.
+        </p>
+      )}
+      {engineName && <p class="muted small">In use: {engineName}</p>}
+
+      <h2>Analyse during the game</h2>
+      <p class="muted">
+        While you record a game, the app quietly analyses each position, so the review is ready a few seconds after the last move.
+        Nothing is shown during the game. It uses some battery; switch it off if you prefer to analyse afterwards.
+      </p>
+      <div class="segmented" role="radiogroup" aria-label="Analyse during the game">
+        {([true, false] as const).map((on) => (
+          <button
+            key={String(on)}
+            type="button"
+            role="radio"
+            aria-checked={duringGame === on}
+            class={duringGame === on ? 'on' : ''}
+            onClick={() => {
+              setAnalyseDuringGame(on);
+              setDuringGame(on);
+            }}
+          >
+            {on ? 'On' : 'Off'}
+          </button>
+        ))}
+      </div>
 
       <button class="button primary" disabled={status === 'running' || gameStatus === 'running'} onClick={runQuick}>
         {status === 'done' ? 'Run the quick test again' : 'Start the quick test'}
@@ -192,12 +255,9 @@ export function BenchmarkPage() {
             <p>
               {game.positions} positions in <strong>{seconds(game.totalMs)}</strong> (about {seconds(game.averageMs)} each,
               slowest {seconds(game.slowestMs)}).
-              {multiPvFactor && (
-                <>
-                  {' '}
-                  With the top 3 moves for every position, expect about {seconds(game.totalMs * multiPvFactor)}.
-                </>
-              )}
+              {' '}
+              A review does this for every position, then looks again with the top 3 moves at the moves it marks (usually
+              about 1 in 5), so expect about {seconds(game.totalMs * 1.2)}.
             </p>
           )}
 
