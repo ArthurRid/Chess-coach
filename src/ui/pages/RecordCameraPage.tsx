@@ -10,7 +10,10 @@ import { savePhoto } from '../../input/camera/photoStore';
 import type { SavedGame } from '../../core/game/model';
 import { Icon } from '../components/Icon';
 import { NavBar } from '../components/NavBar';
-import { getStore } from '../store';
+import { analyseDuringGame, getStore } from '../store';
+import { createEngine } from '../../engine';
+import { BackgroundAnalyser } from '../../core/review/background';
+import type { StoredAnalysis } from '../../core/review/analysis';
 import { keepScreenAwake } from '../wakeLock';
 
 const PHOTOS_KEY = 'chess-coach.camera.savePhotos';
@@ -82,6 +85,9 @@ export function RecordCameraPage({ id }: { id: string }) {
   photosRef.current = photos;
   const gameRef = useRef<SavedGame | null>(null);
   const saving = useRef(Promise.resolve());
+  // Quiet analysis during the game, as when moves are tapped in, so the review is ready soon after
+  // the game. Nothing is shown here. The engine runs in its own thread, next to the camera's.
+  const analyser = useRef<BackgroundAnalyser | null>(null);
 
   useEffect(() => {
     void getStore()
@@ -131,6 +137,7 @@ export function RecordCameraPage({ id }: { id: string }) {
     return () => {
       stopped = true;
       recorder.current?.stop();
+      analyser.current?.close();
       release.current?.();
       stream?.getTracks().forEach((t) => t.stop());
     };
@@ -147,10 +154,23 @@ export function RecordCameraPage({ id }: { id: string }) {
       try {
         const stored = await (await getStore()).save(gameRef.current!);
         gameRef.current = { ...stored, moves: gameRef.current!.moves };
+        analyse(stored.moves);
       } catch {
         setNote('Could not save the last move. Keep the app open; it will try again with the next move.');
       }
     });
+  }
+
+  function analyse(list: string[]) {
+    const g = gameRef.current;
+    if (!g || list.length === 0 || !analyseDuringGame()) return;
+    analyser.current ??= new BackgroundAnalyser({
+      createEngine: () => createEngine(),
+      load: async () => (await (await getStore()).getAnalysis(g.id)) as StoredAnalysis | undefined,
+      save: async (a) => (await getStore()).saveAnalysis(g.id, a),
+      onError: () => undefined, // the review screen analyses again if needed
+    });
+    analyser.current.update(list, false);
   }
 
   function savePhotoOf(frame: HTMLCanvasElement, corners: Point[], fen: string) {
@@ -231,8 +251,10 @@ export function RecordCameraPage({ id }: { id: string }) {
 
   async function finish() {
     recorder.current?.stop();
-    release.current?.();
     await saving.current;
+    // The game screen carries on with the analysis.
+    analyser.current?.close();
+    release.current?.();
     window.location.hash = `#/game/${id}`;
   }
 
