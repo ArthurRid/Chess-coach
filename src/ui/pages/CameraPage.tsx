@@ -10,7 +10,7 @@ import { deleteAllPhotos, listPhotos, savePhoto } from '../../input/camera/photo
 import { findAndSnap } from '../../input/camera/findBoard';
 import { snapOnImage } from '../../input/camera/snap';
 import { forgetSet, readBoard, savedSetHead, setUpSet, setupSamples, type BoardReading } from '../../input/camera/recognizer';
-import { CLASSES, colourOf, EMPTY, START_CLASSES } from '../../input/camera/squares';
+import { colourOf, START_CLASSES } from '../../input/camera/squares';
 import { makeZip } from '../../input/camera/zip';
 import { SubPage } from '../components/SubPage';
 import { shareOrDownload } from '../files';
@@ -360,7 +360,6 @@ export function CameraPage() {
   }
 
   let marks: Array<{ p: Point; text: string; colour: 0 | 1 | 2; unsure: boolean }> = [];
-  let startRight = 0;
   let startColourRight = 0;
   let unsure = 0;
   let whites = 0;
@@ -369,17 +368,20 @@ export function CameraPage() {
     const h = boardToImage(ordered);
     reading.squares.forEach((sq, i) => {
       // Unsure means unsure whether the square is empty, white or black; the piece type matters less.
+      // Only empty / white / black is shown: that is what game recording uses. Which piece is which
+      // is known from the starting position and the moves, not read from the picture.
       const unsureHere = Math.max(...sq.colour) < 0.6;
+      const [e, w, b] = sq.colour;
+      const colour: 0 | 1 | 2 = e >= w && e >= b ? 0 : w >= b ? 1 : 2;
       if (unsureHere) unsure++;
-      if (colourOf(sq.cls) === 1) whites++;
-      if (colourOf(sq.cls) === 2) blacks++;
-      if (sq.cls === START_CLASSES[i]) startRight++;
-      if (colourOf(sq.cls) === colourOf(START_CLASSES[i])) startColourRight++;
-      if (sq.cls === EMPTY && !unsureHere) return;
+      if (colour === 1) whites++;
+      if (colour === 2) blacks++;
+      if (colour === colourOf(START_CLASSES[i])) startColourRight++;
+      if (colour === 0 && !unsureHere) return;
       marks.push({
         p: project(h, { x: (i % 8) + 0.5, y: Math.floor(i / 8) + 0.5 }),
-        text: sq.cls === EMPTY ? '?' : CLASSES[sq.cls].toUpperCase(),
-        colour: colourOf(sq.cls),
+        text: unsureHere ? '?' : '',
+        colour,
         unsure: unsureHere,
       });
     });
@@ -476,7 +478,7 @@ export function CameraPage() {
               ))}
               {marks.map((m, i) => (
                 <g key={`m${i}`} class={`cam-mark c${m.colour}${m.unsure ? ' unsure' : ''}`}>
-                  <circle cx={m.p.x} cy={m.p.y} r={size.w / 40} stroke-width={stroke} />
+                  <circle cx={m.p.x} cy={m.p.y} r={size.w / 50} stroke-width={stroke} />
                   <text x={m.p.x} y={m.p.y} font-size={size.w / 36} text-anchor="middle" dominant-baseline="central">
                     {m.text}
                   </text>
@@ -556,8 +558,8 @@ export function CameraPage() {
       )}
       {reading && (
         <p class="muted">
-          Not sure about {unsure} of 64 squares. If this is the starting position, {startRight} of 64 squares are right ({startColourRight} of
-          64 for empty, white or black).
+          Light dot: white piece. Dark dot: black piece. No dot: empty. "?" means unsure ({unsure} of 64 squares). If this is the starting
+          position, {startColourRight} of 64 squares are right.
         </p>
       )}
 

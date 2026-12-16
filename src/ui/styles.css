@@ -336,3 +336,10 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .cam-mark.c0 circle { fill: #15130F; stroke: var(--brass); }
 .cam-mark.c0 text { fill: var(--brass); }
 .cam-mark.unsure circle { stroke: var(--brass); stroke-width: 4px; }
+/* Record with camera */
+.cam-frame.rec-hidden { position: absolute; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; margin: 0; }
+.rec-status { padding: 48px 0 12px; text-align: center; }
+.rec-title { font-size: 30px; line-height: 1.15; }
+.rec-last { font-size: 44px; margin: 18px 0 6px; color: var(--brass); }
+.rec-switch { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; font-size: 15px; color: var(--text-2); }
+.rec-switch input { width: 20px; height: 20px; accent-color: var(--brass); flex: none; margin-top: 1px; }

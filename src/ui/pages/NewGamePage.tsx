@@ -15,6 +15,7 @@ export function NewGamePage() {
   const [opponent, setOpponent] = useState('');
   const [color, setColor] = useState<PlayerColor | null>('white');
   const [busy, setBusy] = useState(false);
+  const [camera, setCamera] = useState(false);
 
   async function start(e: Event) {
     e.preventDefault();
@@ -29,7 +30,7 @@ export function NewGamePage() {
       myColor: color,
     });
     const saved = await (await getStore()).save(game);
-    window.location.hash = `#/game/${saved.id}`;
+    window.location.hash = camera ? `#/record/${saved.id}` : `#/game/${saved.id}`;
   }
 
   return (
@@ -61,8 +62,20 @@ export function NewGamePage() {
             ))}
           </div>
         </div>
+        <div class="field" style={{ borderBottom: 0 }}>
+          <label>Record moves by</label>
+          <div class="segmented" role="radiogroup" style={{ marginTop: '4px' }}>
+            {([[false, 'Tapping'], [true, 'Camera']] as const).map(([value, label]) => (
+              <button key={label} type="button" role="radio" aria-checked={camera === value} class={camera === value ? 'on' : ''} onClick={() => setCamera(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <p class="muted" style={{ marginTop: '8px' }}>
-          Enter each move by tapping the piece and then its square. You can undo, and the game is saved after every move.
+          {camera
+            ? 'The phone stands next to or above the board and records the moves by itself. Start from the starting position. The game is saved after every move.'
+            : 'Enter each move by tapping the piece and then its square. You can undo, and the game is saved after every move.'}
         </p>
       </div>
       <div class="sticky-cta no-tabs">

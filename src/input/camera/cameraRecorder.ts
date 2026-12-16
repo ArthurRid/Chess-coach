@@ -1,0 +1,345 @@
+/**
+ * Records a game from a phone camera in a fixed spot, with no tapping.
+ *
+ *  - The fast eye (LiveWatcher) looks at a small picture ~12 times a second
+ *    and waits until hands are gone and the board is still.
+ *  - Then the careful eye (the recogniser) reads only the squares that changed:
+ *    empty, white or black.
+ *  - The move tracker turns that into legal moves. Which piece is which is
+ *    known from the starting position and the moves, never read from the picture.
+ *
+ * Every recorded move is passed on at once, so the game can be saved after each move.
+ */
+import { Chess } from 'chess.js';
+import { findBoard } from './findBoard';
+import { boardCorners, boardToImage, project, type Point } from './geometry';
+import { LiveWatcher, type Settled } from './liveWatcher';
+import { colours, MoveTracker, type Belief, type TrackerEvent } from './moveTracker';
+import { readBoard, readSquares, setUpSet, setupSamples } from './recognizer';
+import { snapOnImage } from './snap';
+import { squareBoxes } from './squares';
+
+/** Width of the small picture the fast eye uses. */
+const SMALL = 480;
+/** Frames per second for the fast eye. */
+const FPS = 12;
+/** Seconds without an answer before the phone beeps. */
+const UNSURE_BEEP_S = 15;
+/** While nothing changes, a whole-board check this often (ms). */
+const RECHECK_MS = 5000;
+
+export type RecorderStatus =
+  | { kind: 'watching' }
+  | { kind: 'moving' }
+  | { kind: 'thinking' }
+  /** Something changed but it is not clear yet what was played. */
+  | { kind: 'unsure'; seconds: number }
+  /** What is on the board fits no legal move. */
+  | { kind: 'stuck' }
+  /** The phone or the board seems to have moved. */
+  | { kind: 'bumped' };
+
+export interface RecorderEvents {
+  /** The move list changed (moves added, taken back or corrected). Save the game now. */
+  onMoves(moves: string[], event: TrackerEvent): void;
+  onStatus(status: RecorderStatus): void;
+  /** Play the warning sound. */
+  onBeep(): void;
+  /** A still picture right after moves were recorded, for training photos (if wanted). */
+  onPhoto?(frame: HTMLCanvasElement, corners: Point[], fen: string): void;
+}
+
+export interface StartResult {
+  /** a1, h1, h8, a8 in pixels; null when the starting position could not be seen clearly. */
+  corners: Point[] | null;
+  /** Squares out of 64 where empty / white / black matched the starting position. */
+  matched: number;
+}
+
+function grab(video: HTMLVideoElement, width: number, height: number, canvas = document.createElement('canvas')): HTMLCanvasElement {
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(video, 0, 0, width, height);
+  return canvas;
+}
+
+const START_COLOURS = colours(new Chess());
+const topColour = (p: readonly number[]) => (p[0] >= p[1] && p[0] >= p[2] ? 0 : p[1] >= p[2] ? 1 : 2);
+
+/** Reads the board once and finds which corner is a1, by how well each turn matches the starting position. */
+async function bestTurn(frame: HTMLCanvasElement, snapped: Point[]): Promise<{ corners: Point[]; matched: number }> {
+  const { width: w, height: h } = frame;
+  // One reading is enough for all four turns: a square's picture does not depend on what it is called.
+  const reading = await readBoard(frame, w, h, snapped);
+  const centre = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  const base = squareBoxes(snapped).map(centre);
+  let best: { corners: Point[]; matched: number } | null = null;
+  for (let turn = 0; turn < 4; turn++) {
+    const corners = boardCorners(snapped, turn);
+    const boxes = squareBoxes(corners).map(centre);
+    let matched = 0;
+    boxes.forEach((c, s) => {
+      // The same physical square in the turn-0 reading.
+      let k = 0;
+      let d = Infinity;
+      base.forEach((b, i) => {
+        const e = (b.x - c.x) ** 2 + (b.y - c.y) ** 2;
+        if (e < d) {
+          d = e;
+          k = i;
+        }
+      });
+      if (topColour(reading.squares[k].colour) === START_COLOURS[s]) matched++;
+    });
+    if (!best || matched > best.matched) best = { corners, matched };
+  }
+  return best!;
+}
+
+/**
+ * Finds the board and works out which side is White from the starting
+ * position, then adapts the recogniser to this set and light. Returns null if
+ * the starting position cannot be seen clearly.
+ */
+export async function findStartingPosition(frame: HTMLCanvasElement, onStep: (text: string) => void): Promise<StartResult | null> {
+  const { width: w, height: h } = frame;
+  onStep('Looking for the board…');
+  const found = await findBoard(frame, w, h);
+  if (!found) return null;
+  const snapped = snapOnImage(frame, w, h, boardCorners(found, 0));
+  onStep('Reading the starting position…');
+  let best = await bestTurn(frame, snapped);
+  // The grid can land one square off (a checkerboard looks the same shifted by a square). The
+  // starting position is known, so try the neighbouring grids too and keep the one that fits.
+  if (best.matched < 60) {
+    const H = boardToImage(snapped);
+    for (const [df, dr] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const shifted = [[0, 0], [8, 0], [8, 8], [0, 8]].map(([x, y]) => project(H, { x: x + df, y: y + dr }));
+      const t = await bestTurn(frame, shifted);
+      if (t.matched > best.matched) best = t;
+      if (best.matched >= 62) break;
+    }
+  }
+  if (!best || best.matched < 52) return { corners: null, matched: best?.matched ?? 0 };
+  onStep('Getting to know your chess set…');
+  await setUpSet(await setupSamples(frame, w, h, best.corners));
+  return best;
+}
+
+export class CameraRecorder {
+  readonly tracker: MoveTracker;
+  private watcher: LiveWatcher;
+  private readonly scale: number;
+  private readonly small = document.createElement('canvas');
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private busy = false;
+  private stopped = false;
+  private unsureSince = -1;
+  private beeped = false;
+  private lastRecheck = 0;
+  private status: RecorderStatus['kind'] = 'watching';
+  private lastRefind = -Infinity;
+  private lostBeeped = false;
+  /** Looks in a row that changed something but gave no answer. */
+  private fruitless = 0;
+
+  constructor(
+    private readonly video: HTMLVideoElement,
+    private corners: Point[],
+    moves: string[],
+    private readonly events: RecorderEvents,
+  ) {
+    this.tracker = new MoveTracker(moves);
+    this.scale = Math.min(1, SMALL / video.videoWidth);
+    this.watcher = this.newWatcher();
+  }
+
+  private get smallSize() {
+    return { w: Math.round(this.video.videoWidth * this.scale), h: Math.round(this.video.videoHeight * this.scale) };
+  }
+
+  private newWatcher() {
+    const { w, h } = this.smallSize;
+    return new LiveWatcher(w, h, this.corners.map((p) => ({ x: p.x * this.scale, y: p.y * this.scale })));
+  }
+
+  start(): void {
+    this.stopped = false;
+    const tick = () => {
+      if (this.stopped) return;
+      this.timer = setTimeout(tick, 1000 / FPS);
+      if (!this.busy) void this.step();
+    };
+    tick();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+  }
+
+  private setStatus(s: RecorderStatus) {
+    if (s.kind === this.status && s.kind !== 'unsure') return;
+    this.status = s.kind;
+    this.events.onStatus(s);
+  }
+
+  private async step() {
+    const { w, h } = this.smallSize;
+    if (!w || !h) return;
+    grab(this.video, w, h, this.small);
+    const px = this.small.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
+    const now = performance.now();
+    const settled = this.watcher.frame(px, now);
+    if (this.watcher.state === 'moving') this.setStatus({ kind: 'moving' });
+    if (this.unsureSince >= 0) {
+      const seconds = (now - this.unsureSince) / 1000;
+      if (seconds > 3) this.setStatus({ kind: 'unsure', seconds });
+      if (seconds > UNSURE_BEEP_S && !this.beeped) {
+        this.beeped = true;
+        this.events.onBeep();
+      }
+    }
+    if (settled) {
+      this.busy = true;
+      try {
+        await this.look(settled, now);
+      } finally {
+        this.busy = false;
+      }
+    } else if (this.watcher.state === 'still' && this.unsureSince < 0 && now - this.lastRecheck > RECHECK_MS) {
+      this.busy = true;
+      try {
+        await this.recheck(now);
+      } finally {
+        this.busy = false;
+      }
+    }
+  }
+
+  private async look(settled: Settled, now: number) {
+    if (settled.bumped) {
+      this.setStatus({ kind: 'bumped' });
+      if (now - this.lastRefind > 3000) {
+        this.lastRefind = now;
+        await this.refind();
+      } else this.watcher.lookAgain();
+      return;
+    }
+    const S = settled.changed.flatMap((c, s) => (c ? [s] : []));
+    if (S.length === 0) {
+      if (this.status !== 'stuck') this.setStatus({ kind: 'watching' });
+      this.unsureSince = -1;
+      return;
+    }
+    this.setStatus({ kind: 'thinking' });
+    const frame = grab(this.video, this.video.videoWidth, this.video.videoHeight);
+    const readings = await readSquares(frame, frame.width, frame.height, this.corners, S);
+    const before = colours(this.tracker.chess);
+    const belief: Array<[number, number, number]> = before.map((c) => [c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0]);
+    S.forEach((s, i) => (belief[s] = readings[i].colour));
+    const event = this.tracker.observe(belief as Belief, settled.changed, settled.changedAt);
+    if (!event) {
+      if (this.unsureSince < 0) this.unsureSince = now;
+      // After a few looks with no answer, squares that still look as recorded, or that the recogniser
+      // cannot read clearly either way, were false alarms (a shadow, a nudged piece, a tall piece
+      // reaching into the square behind it): stop looking at them.
+      if (++this.fruitless >= 3) {
+        const calm = S.filter((s, i) => {
+          const p = readings[i].colour;
+          return (topColour(p) === before[s] && p[before[s]] > 0.7) || Math.max(...p) < 0.8;
+        });
+        if (calm.length) this.watcher.accept(calm);
+        if (calm.length === S.length) {
+          this.unsureSince = -1;
+          this.fruitless = 0;
+          this.setStatus({ kind: 'watching' });
+          return;
+        }
+      }
+      this.watcher.lookAgain();
+      return;
+    }
+    this.fruitless = 0;
+    if (event.type === 'stuck') {
+      this.setStatus({ kind: 'stuck' });
+      this.events.onBeep();
+      this.watcher.lookAgain();
+      return;
+    }
+    this.recorded(event, before, belief, S, frame);
+  }
+
+  /** After moves were recorded: tell the fast eye which squares are now as recorded. */
+  private recorded(event: TrackerEvent, before: number[], belief: ReadonlyArray<readonly number[]>, S: number[], frame: HTMLCanvasElement) {
+    const after = colours(this.tracker.chess);
+    const accept: number[] = [];
+    let open = false;
+    for (let s = 0; s < 64; s++) {
+      if (after[s] !== before[s]) accept.push(s);
+      else if (S.includes(s)) {
+        // Changed in the picture but not by the recorded moves: a false alarm if it still looks as recorded.
+        const p = belief[s];
+        if (topColour(p) === after[s] && p[after[s]] > 0.7) accept.push(s);
+        else open = true;
+      }
+    }
+    this.watcher.accept(accept);
+    if (open) this.watcher.lookAgain();
+    this.unsureSince = open ? performance.now() : -1;
+    this.beeped = false;
+    this.setStatus({ kind: 'watching' });
+    this.events.onMoves(this.tracker.moves, event);
+    this.events.onPhoto?.(frame, this.corners, this.tracker.chess.fen());
+  }
+
+  /** The player removed the last move by hand: its squares must be looked at again. */
+  undo(): void {
+    const before = colours(this.tracker.chess);
+    if (!this.tracker.chess.undo()) return;
+    const after = colours(this.tracker.chess);
+    this.watcher.markChanged(
+      before.flatMap((c, s) => (c !== after[s] ? [s] : [])),
+      performance.now(),
+    );
+  }
+
+  /** While nothing changes: read the whole board now and then, to catch a wrongly recorded move. */
+  private async recheck(now: number) {
+    this.lastRecheck = now;
+    const frame = grab(this.video, this.video.videoWidth, this.video.videoHeight);
+    const before = colours(this.tracker.chess);
+    const reading = await readBoard(frame, frame.width, frame.height, this.corners);
+    const belief = reading.squares.map((s) => s.colour);
+    const event = this.tracker.recheck(belief);
+    if (event) {
+      this.recorded(event, before, belief, [], frame);
+      this.watcher.reset();
+    }
+  }
+
+  /** The phone or board moved: find the board again and check it still shows the recorded position. */
+  private async refind() {
+    const frame = grab(this.video, this.video.videoWidth, this.video.videoHeight);
+    const found = await findBoard(frame, frame.width, frame.height);
+    if (found) {
+      const expected = colours(this.tracker.chess);
+      for (let turn = 0; turn < 4; turn++) {
+        const corners = snapOnImage(frame, frame.width, frame.height, boardCorners(found, turn));
+        const reading = await readBoard(frame, frame.width, frame.height, corners);
+        const matched = reading.squares.filter((s, i) => topColour(s.colour) === expected[i]).length;
+        if (matched >= 56) {
+          this.corners = corners;
+          this.watcher = this.newWatcher();
+          this.lostBeeped = false;
+          this.setStatus({ kind: 'watching' });
+          return;
+        }
+      }
+    }
+    // Not found: keep the old grid and keep trying; tell the player once.
+    if (!this.lostBeeped) this.events.onBeep();
+    this.lostBeeped = true;
+    this.watcher.lookAgain();
+  }
+}
