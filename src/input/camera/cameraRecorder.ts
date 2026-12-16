@@ -88,10 +88,10 @@ const topColour = (p: readonly number[]) => (p[0] >= p[1] && p[0] >= p[2] ? 0 : 
 async function bestTurn(frame: HTMLCanvasElement, snapped: Point[]): Promise<{ corners: Point[]; matched: number }> {
   const { width: w, height: h } = frame;
   // One reading is enough for all four turns: a square's picture does not depend on what it is called.
-  const reading = await readBoard(frame, w, h, snapped);
+  const reading = await readBoard(frame, w, h, snapped, true);
   const centre = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
   const base = squareBoxes(snapped).map(centre);
-  let best: { corners: Point[]; matched: number } | null = null;
+  let best: { corners: Point[]; matched: number; turn: number } | null = null;
   for (let turn = 0; turn < 4; turn++) {
     const corners = boardCorners(snapped, turn);
     const boxes = squareBoxes(corners).map(centre);
@@ -109,9 +109,57 @@ async function bestTurn(frame: HTMLCanvasElement, snapped: Point[]): Promise<{ c
       });
       if (topColour(reading.squares[k].colour) === START_COLOURS[s]) matched++;
     });
-    if (!best || matched > best.matched) best = { corners, matched };
+    if (!best || matched > best.matched) best = { corners, matched, turn };
   }
-  return best!;
+  // A board read with white and black swapped fits the starting position just as well turned
+  // round (that is how a1 ended up on Black's side). Plain brightness settles it: the light
+  // pieces stand on White's side.
+  const chosen = best!;
+  const lift = whiteSideLift(frame, chosen.corners);
+  if (lift < -LIFT_SURE) return { corners: boardCorners(snapped, (chosen.turn + 2) % 4), matched: chosen.matched };
+  return { corners: chosen.corners, matched: chosen.matched };
+}
+
+/** How sure the brightness must be (0-255 scale) before it overrules the recogniser. */
+const LIFT_SURE = 6;
+
+/**
+ * How much brighter White's two home ranks look than Black's, compared with the
+ * empty middle ranks next to each, so uneven light across the board cancels out.
+ * Positive: the light pieces are where these corners put White.
+ */
+export function whiteSideLift(frame: HTMLCanvasElement, corners: Point[]): number {
+  const ctx = frame.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return 0;
+  const { width: w, height: h } = frame;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const H = boardToImage(corners);
+  const ys = [[3, 3], [4, 3], [4, 4], [3, 4]].map(([x, y]) => project(H, { x, y }).y);
+  const squareHeight = Math.max(...ys) - Math.min(...ys);
+  const rankLight = (r: number) => {
+    let sum = 0;
+    let n = 0;
+    for (let f = 0; f < 8; f++) {
+      // A few points in the middle of the square and a little above it, where a piece stands.
+      for (let dy = 0; dy < 3; dy++) {
+        for (let dx = 0; dx < 3; dx++) {
+          const p = project(H, { x: f + 0.3 + dx * 0.2, y: r + 0.3 + dy * 0.2 });
+          for (const up of [0, 0.25]) {
+            const x = Math.round(p.x);
+            const y = Math.round(p.y - up * squareHeight);
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            const i = (y * w + x) * 4;
+            sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            n++;
+          }
+        }
+      }
+    }
+    return n ? sum / n : 0;
+  };
+  const white = (rankLight(0) + rankLight(1)) / 2 - (rankLight(2) + rankLight(3)) / 2;
+  const black = (rankLight(7) + rankLight(6)) / 2 - (rankLight(5) + rankLight(4)) / 2;
+  return white - black;
 }
 
 /**

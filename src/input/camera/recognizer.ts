@@ -146,11 +146,15 @@ export function readingsFrom(head: Head, embeddings: Float32Array[]): SquareRead
   });
 }
 
-/** Reads one photo. Uses this phone's chess-set setup if there is one. */
-export async function readBoard(image: CanvasImageSource, width: number, height: number, corners: Point[]): Promise<BoardReading> {
+/**
+ * Reads one photo. Uses this phone's chess-set setup if there is one, unless
+ * `fresh` is set: then the general model is used, so an old setup (another
+ * set, other light, or one learnt the wrong way round) cannot mislead it.
+ */
+export async function readBoard(image: CanvasImageSource, width: number, height: number, corners: Point[], fresh = false): Promise<BoardReading> {
   const { base } = await load();
   const embeddings = await embed(cropSquares(image, width, height, corners));
-  return { squares: readingsFrom(savedSetHead() ?? base, embeddings), embeddings };
+  return { squares: readingsFrom((fresh ? null : savedSetHead()) ?? base, embeddings), embeddings };
 }
 
 /**
