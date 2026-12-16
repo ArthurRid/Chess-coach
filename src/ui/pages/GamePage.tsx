@@ -10,7 +10,9 @@ import { NavBar } from '../components/NavBar';
 import { Sheet } from '../components/Sheet';
 import { GLYPH, PromotionSheet } from '../components/PromotionSheet';
 import { safeFilename, shareOrDownload } from '../files';
-import { getStore } from '../store';
+import { analyseDuringGame, getStore } from '../store';
+import { createEngine } from '../../engine';
+import { BackgroundAnalyser } from '../../core/review/background';
 import { dayLabel, savedReview, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
 import { isComplete, type StoredAnalysis } from '../../core/review/analysis';
 
@@ -69,6 +71,25 @@ export function GamePage(props: { id: string }) {
   }, [props.id]);
 
   const chess = useMemo(() => (game ? replay(game) : new Chess()), [game]);
+
+  // Quiet analysis while the game is played, so the review is ready soon after it ends.
+  // Only for games that were still going when this screen opened; nothing is shown here.
+  const analyser = useRef<BackgroundAnalyser | null>(null);
+  const wasLive = useRef<boolean | null>(null);
+  if (game && wasLive.current === null) wasLive.current = !game.finished;
+  useEffect(() => () => analyser.current?.close(), []);
+  const movesKey = game ? `${game.moves.join(' ')}${game.finished ? ' #' : ''}` : '';
+  useEffect(() => {
+    if (!game || !wasLive.current || game.moves.length === 0 || !analyseDuringGame()) return;
+    analyser.current ??= new BackgroundAnalyser({
+      createEngine: () => createEngine(),
+      load: async () => (await (await getStore()).getAnalysis(game.id)) as StoredAnalysis | undefined,
+      save: async (a) => (await getStore()).saveAnalysis(game.id, a),
+      onComplete: () => setAnalysed(true),
+      onError: () => undefined, // the review screen analyses again if needed
+    });
+    analyser.current.update(game.moves, game.finished);
+  }, [movesKey]);
 
   if (game === undefined) return <div class="screen" />;
   if (game === null)

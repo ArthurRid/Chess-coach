@@ -11,6 +11,7 @@ import {
   type SearchMeasurement,
 } from '../../benchmark/benchmark';
 import { keepScreenAwake } from '../wakeLock';
+import { analyseDuringGame, setAnalyseDuringGame } from '../store';
 import { SubPage } from '../components/SubPage';
 
 type Status = 'idle' | 'running' | 'done' | 'error';
@@ -34,6 +35,7 @@ export function BenchmarkPage() {
     return fullEngineFailure();
   });
   const [engineName, setEngineName] = useState('');
+  const [duringGame, setDuringGame] = useState(analyseDuringGame());
 
   function choose(f: EngineFlavor) {
     setPreferredFlavor(f);
@@ -173,6 +175,29 @@ export function BenchmarkPage() {
         </p>
       )}
       {engineName && <p class="muted small">In use: {engineName}</p>}
+
+      <h2>Analyse during the game</h2>
+      <p class="muted">
+        While you record a game, the app quietly analyses each position, so the review is ready a few seconds after the last move.
+        Nothing is shown during the game. It uses some battery; switch it off if you prefer to analyse afterwards.
+      </p>
+      <div class="segmented" role="radiogroup" aria-label="Analyse during the game">
+        {([true, false] as const).map((on) => (
+          <button
+            key={String(on)}
+            type="button"
+            role="radio"
+            aria-checked={duringGame === on}
+            class={duringGame === on ? 'on' : ''}
+            onClick={() => {
+              setAnalyseDuringGame(on);
+              setDuringGame(on);
+            }}
+          >
+            {on ? 'On' : 'Off'}
+          </button>
+        ))}
+      </div>
 
       <button class="button primary" disabled={status === 'running' || gameStatus === 'running'} onClick={runQuick}>
         {status === 'done' ? 'Run the quick test again' : 'Start the quick test'}

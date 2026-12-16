@@ -37,6 +37,10 @@ The formulas match Lichess exactly. The scores do not quite: Lichess runs full S
 
 Every saved analysis records the engine id, settings and `ANALYSIS_VERSION`, so old games are re-analysed when the method changes (version 2 introduced the two passes).
 
+## Analysis during the game
+
+`src/core/review/background.ts` (BackgroundAnalyser) runs on the game screen for games that were still going when the screen opened (switch: speed test page, localStorage `chess-coach:analyse-during-game`). It runs the first pass on every new position with the review's settings and saves to the same analysis record; nothing is shown until the review. A take-back keeps all positions before it (`carryOver` in analysis.ts, also used by the review). A running search is never cut short; the analyser moves on after it finishes. When the game ends it also runs the second pass, so the review opens straight to the report. One engine at a time; it is closed when the screen closes, and the review screen carries on from what was saved.
+
 ## Testing
 
 - `npm test` (fast, runs before every push):

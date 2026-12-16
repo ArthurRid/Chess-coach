@@ -34,3 +34,14 @@ export function myName(): string {
 export function setMyName(name: string): void {
   localStorage.setItem(MY_NAME_KEY, name);
 }
+
+const ANALYSE_DURING_GAME_KEY = 'chess-coach:analyse-during-game';
+
+/** Analyse moves quietly while a game is being recorded (on unless switched off). */
+export function analyseDuringGame(): boolean {
+  return localStorage.getItem(ANALYSE_DURING_GAME_KEY) !== 'off';
+}
+
+export function setAnalyseDuringGame(on: boolean): void {
+  localStorage.setItem(ANALYSE_DURING_GAME_KEY, on ? 'on' : 'off');
+}

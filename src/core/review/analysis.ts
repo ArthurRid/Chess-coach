@@ -87,6 +87,23 @@ export function isUsable(existing: StoredAnalysis | undefined, moves: ReadonlyAr
   );
 }
 
+/**
+ * An earlier analysis reused for a changed move list (a move added or taken back):
+ * the score of position i only depends on the moves up to i, so every position
+ * before the first changed move is kept. Undefined if nothing can be reused.
+ */
+export function carryOver(existing: StoredAnalysis | undefined, moves: ReadonlyArray<string>, engineId: string): StoredAnalysis | undefined {
+  if (!existing || existing.version !== ANALYSIS_VERSION || existing.engineId !== engineId) return undefined;
+  const prev: StoredAnalysis = existing;
+  if (isUsable(prev, moves, engineId)) return prev;
+  const old: StoredAnalysis = existing;
+  let same = 0;
+  while (same < moves.length && same < old.moves.length && moves[same] === old.moves[same]) same++;
+  const positions: Array<PositionEval | null> = Array.from({ length: moves.length + 1 }, (_, i) => (i <= same ? old.positions[i] ?? null : null));
+  const { completedAt: _done, ...rest } = old;
+  return { ...rest, moves: [...moves], positions };
+}
+
 /** The first pass is done: every position has a score. */
 export function firstPassDone(analysis: StoredAnalysis): boolean {
   return analysis.positions.length === analysis.moves.length + 1 && analysis.positions.every((p) => p !== null);
@@ -117,14 +134,17 @@ export interface AnalyseOptions {
   /** Called after every position, to save progress. */
   save?: (analysis: StoredAnalysis) => Promise<void>;
   shouldStop?: () => boolean;
+  /** Only the first pass (used while the game is still being played). */
+  firstPassOnly?: boolean;
 }
 
 export async function analyseGame(options: AnalyseOptions): Promise<StoredAnalysis> {
   const { engine, moves } = options;
   const settings = options.settings ?? DEFAULT_SETTINGS;
   const fens = positionsOf(moves);
-  const analysis: StoredAnalysis = isUsable(options.existing, moves, engine.info.id)
-    ? { ...options.existing!, positions: [...options.existing!.positions] }
+  const reused = carryOver(options.existing, moves, engine.info.id);
+  const analysis: StoredAnalysis = reused
+    ? { ...reused, positions: [...reused.positions] }
     : {
         version: ANALYSIS_VERSION,
         engineId: engine.info.id,
@@ -161,7 +181,7 @@ export async function analyseGame(options: AnalyseOptions): Promise<StoredAnalys
   }
 
   // Pass 2: more lines, only where a card needs them.
-  if ((analysis.settings.alternatives ?? 1) > 1) {
+  if (!options.firstPassOnly && (analysis.settings.alternatives ?? 1) > 1) {
     const todo = secondPassPositions(analysis).filter((i) => analysis.positions[i]!.lines.length > 0);
     extra = todo.length;
     extraDone = todo.filter((i) => analysis.positions[i]!.alternatives).length;
@@ -178,7 +198,7 @@ export async function analyseGame(options: AnalyseOptions): Promise<StoredAnalys
     }
   }
 
-  if (isComplete(analysis)) {
+  if (!options.firstPassOnly && isComplete(analysis)) {
     analysis.completedAt ??= Date.now();
     await options.save?.(analysis);
   }

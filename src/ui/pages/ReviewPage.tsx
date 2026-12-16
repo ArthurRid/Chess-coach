@@ -38,7 +38,8 @@ export function ReviewPage(props: { id: string; startPly?: number }) {
       setGame(g ?? null);
       if (g) {
         const stored = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
-        if (savedReview(stored, g.moves)) setAnalysis(stored);
+        // Kept even if the moves changed: the analysis reuses every position before the change.
+        if (stored) setAnalysis(stored);
       }
       setLoaded(true);
     })();
@@ -55,7 +56,7 @@ export function ReviewPage(props: { id: string; startPly?: number }) {
       </div>
     );
 
-  if (!analysis || !isComplete(analysis)) return <AnalysePanel game={game} existing={analysis} onDone={setAnalysis} />;
+  if (!analysis || !savedReview(analysis, game.moves) || !isComplete(analysis)) return <AnalysePanel game={game} existing={analysis} onDone={setAnalysis} />;
   return <Report game={game} analysis={analysis} startPly={props.startPly} />;
 }
 
