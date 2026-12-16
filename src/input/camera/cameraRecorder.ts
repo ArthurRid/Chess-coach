@@ -34,8 +34,8 @@ export type RecorderStatus =
   | { kind: 'thinking' }
   /** Something changed but it is not clear yet what was played. */
   | { kind: 'unsure'; seconds: number }
-  /** What is on the board fits no legal move. */
-  | { kind: 'stuck' }
+  /** What is on the board fits no legal move. `squares`: the changed squares that could not be explained. */
+  | { kind: 'stuck'; squares: number[] }
   /** The phone or the board seems to have moved. */
   | { kind: 'bumped' };
 
@@ -148,7 +148,6 @@ export async function findStartingPosition(frame: HTMLCanvasElement, onStep: (te
 export class CameraRecorder {
   readonly tracker: MoveTracker;
   private watcher: LiveWatcher;
-  private readonly scale: number;
   private readonly small = document.createElement('canvas');
   private timer: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
@@ -169,8 +168,16 @@ export class CameraRecorder {
     private readonly events: RecorderEvents,
   ) {
     this.tracker = new MoveTracker(moves, { inFront: squaresInFront(corners) });
-    this.scale = Math.min(1, SMALL / video.videoWidth);
     this.watcher = this.newWatcher();
+  }
+
+  /** The board corners (a1, h1, h8, a8) in video pixels, for drawing the grid. */
+  get boardCorners(): Point[] {
+    return this.corners;
+  }
+
+  private get scale() {
+    return Math.min(1, SMALL / (this.video.videoWidth || SMALL));
   }
 
   private get smallSize() {
@@ -273,7 +280,7 @@ export class CameraRecorder {
           this.unsureSince = -1;
           this.fruitless = 0;
           this.setStatus({ kind: 'watching' });
-          return;
+          return true;
         }
       }
       this.watcher.lookAgain();
@@ -281,7 +288,7 @@ export class CameraRecorder {
     }
     this.fruitless = 0;
     if (event.type === 'stuck') {
-      this.setStatus({ kind: 'stuck' });
+      this.setStatus({ kind: 'stuck', squares: S });
       this.events.onBeep();
       this.watcher.lookAgain();
       return;
@@ -337,8 +344,18 @@ export class CameraRecorder {
     }
   }
 
+  /** The camera was switched (front / back) or moved on purpose: find the board again from the recorded position. */
+  async findAgain(): Promise<boolean> {
+    this.busy = true;
+    try {
+      return await this.refind();
+    } finally {
+      this.busy = false;
+    }
+  }
+
   /** The phone or board moved: find the board again and check it still shows the recorded position. */
-  private async refind() {
+  private async refind(): Promise<boolean> {
     const frame = grab(this.video, this.video.videoWidth, this.video.videoHeight);
     const found = await findBoard(frame, frame.width, frame.height);
     if (found) {
@@ -353,7 +370,7 @@ export class CameraRecorder {
           this.watcher = this.newWatcher();
           this.lostBeeped = false;
           this.setStatus({ kind: 'watching' });
-          return;
+          return true;
         }
       }
     }
@@ -361,5 +378,6 @@ export class CameraRecorder {
     if (!this.lostBeeped) this.events.onBeep();
     this.lostBeeped = true;
     this.watcher.lookAgain();
+    return false;
   }
 }

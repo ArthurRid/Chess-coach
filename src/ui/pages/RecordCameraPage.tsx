@@ -5,11 +5,12 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { CameraRecorder, findStartingPosition, type RecorderStatus } from '../../input/camera/cameraRecorder';
-import type { Point } from '../../input/camera/geometry';
+import { boardToImage, gridLines, project, type Point } from '../../input/camera/geometry';
+import { colours } from '../../input/camera/moveTracker';
+import { Chess } from 'chess.js';
 import { savePhoto } from '../../input/camera/photoStore';
 import type { SavedGame } from '../../core/game/model';
 import { Icon } from '../components/Icon';
-import { NavBar } from '../components/NavBar';
 import { analyseDuringGame, getStore } from '../store';
 import { createEngine } from '../../engine';
 import { BackgroundAnalyser } from '../../core/review/background';
@@ -40,23 +41,6 @@ function beeper() {
       osc.stop(ctx.currentTime + at + 0.22);
     }
   };
-}
-
-function statusText(s: RecorderStatus | null): string {
-  switch (s?.kind) {
-    case 'moving':
-      return 'Hand over the board…';
-    case 'thinking':
-      return 'Looking…';
-    case 'unsure':
-      return 'Not sure what was played yet. Make sure no hand or arm hides the board.';
-    case 'stuck':
-      return 'That does not look like a legal move. Put the pieces as they were, or play the move again.';
-    case 'bumped':
-      return 'The phone or the board seems to have moved. Put it back, or keep the whole board in view.';
-    default:
-      return 'Watching the board.';
-  }
 }
 
 /** "12. Nf3" or "12… Nf6" for the last move. */
@@ -102,46 +86,83 @@ export function RecordCameraPage({ id }: { id: string }) {
       });
   }, [id]);
 
-  useEffect(() => {
-    let stream: MediaStream | null = null;
-    let stopped = false;
-    async function start() {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setError('This browser cannot use the camera here. Open the app in Safari.');
-        return;
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } },
-        });
-        if (stopped) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        const v = video.current;
-        if (!v) return;
-        v.srcObject = stream;
-        v.onloadedmetadata = () => setSize({ w: v.videoWidth, h: v.videoHeight });
-        await v.play().catch(() => undefined);
-      } catch (e) {
-        const name = e instanceof DOMException ? e.name : '';
-        setError(
-          name === 'NotAllowedError'
-            ? 'Camera access was refused. In Settings, go to Apps, Safari, Camera, and choose Ask or Allow. Then reload this page.'
-            : 'The camera could not be started. Close other apps that use the camera and reload this page.',
-        );
-      }
+  const stream = useRef<MediaStream | null>(null);
+  const [facing, setFacing] = useState<'environment' | 'user'>('environment');
+  const [corners, setCorners] = useState<Point[] | null>(null);
+  const [showGrid, setShowGrid] = useState(true);
+  const [startedAt, setStartedAt] = useState(0);
+  const [now, setNow] = useState(Date.now());
+
+  async function openCamera(mode: 'environment' | 'user'): Promise<boolean> {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('This browser cannot use the camera here. Open the app in Safari.');
+      return false;
     }
-    void start();
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+      });
+      stream.current = s;
+      const v = video.current;
+      if (!v) return false;
+      v.srcObject = s;
+      await new Promise<void>((resolve) => {
+        if (v.readyState >= 1) resolve();
+        else v.onloadedmetadata = () => resolve();
+      });
+      setSize({ w: v.videoWidth, h: v.videoHeight });
+      await v.play().catch(() => undefined);
+      setError('');
+      return true;
+    } catch (e) {
+      const name = e instanceof DOMException ? e.name : '';
+      setError(
+        name === 'NotAllowedError'
+          ? 'Camera access was refused. In Settings, go to Apps, Safari, Camera, and choose Ask or Allow. Then reload this page.'
+          : 'The camera could not be started. Close other apps that use the camera and reload this page.',
+      );
+      return false;
+    }
+  }
+
+  useEffect(() => {
+    void openCamera('environment');
     return () => {
-      stopped = true;
       recorder.current?.stop();
       analyser.current?.close();
       release.current?.();
-      stream?.getTracks().forEach((t) => t.stop());
+      stream.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
+
+  useEffect(() => {
+    if (phase !== 'recording') return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [phase]);
+
+  /** Front or back camera. While recording, the board is found again in the new picture. */
+  async function switchCamera() {
+    const next = facing === 'environment' ? 'user' : 'environment';
+    const r = recorder.current;
+    r?.stop();
+    if (!(await openCamera(next))) {
+      await openCamera(facing);
+      r?.start();
+      return;
+    }
+    setFacing(next);
+    if (r) {
+      setNote('Finding the board in the new camera picture…');
+      const ok = await r.findAgain();
+      setCorners(r.boardCorners);
+      setNote(ok ? '' : "Can't find the board in this camera's picture. Point it at the whole board, or switch back.");
+      r.start();
+    }
+  }
 
   /** Saves the move list straight away; saves run one after another so none is lost. */
   function saveMoves(list: string[]) {
@@ -230,12 +251,17 @@ export function RecordCameraPage({ id }: { id: string }) {
           else if (event.type === 'corrected') setNote(`Corrected: ${event.removed.join(' ')} was really ${event.added.join(' ')}.`);
           else setNote('');
         },
-        onStatus: setStatus,
+        onStatus: (st) => {
+          setStatus(st);
+          if (st.kind === 'watching') setCorners(r.boardCorners);
+        },
         onBeep: () => beep.current?.(),
         onPhoto: savePhotoOf,
       });
       recorder.current = r;
       r.start();
+      setCorners(found.corners);
+      setStartedAt(Date.now());
       setPhase('recording');
     } catch {
       setPhase('aim');
@@ -266,64 +292,182 @@ export function RecordCameraPage({ id }: { id: string }) {
     localStorage.setItem(PHOTOS_KEY, next ? 'on' : 'off');
   }
 
-  const aspect = size ? `${size.w} / ${size.h}` : '4 / 3';
-  const nextMove = Math.floor(moves.length / 2) + 1;
+  // What the app believes is on the board, drawn on the camera picture.
+  const chess = new Chess();
+  for (const m of moves) chess.move(m);
+  const last = chess.history({ verbose: true }).at(-1);
+  const recorded = colours(chess);
+  const index = (sq: string) => (Number(sq[1]) - 1) * 8 + sq.charCodeAt(0) - 97;
+  const unclear = status?.kind === 'stuck' ? status.squares : [];
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const bars = status?.kind === 'stuck' || status?.kind === 'bumped' ? 1 : status?.kind === 'unsure' ? 2 : 3;
+  const signal =
+    status?.kind === 'stuck'
+      ? `Not clear: ${unclear.map((q) => String.fromCharCode(97 + (q % 8)) + (Math.floor(q / 8) + 1)).join(', ')}`
+      : status?.kind === 'bumped'
+        ? 'Board out of place'
+        : status?.kind === 'moving'
+          ? 'Hand over the board'
+          : status?.kind === 'unsure'
+            ? 'Looking closely…'
+            : 'Board seen clearly';
+  const rows: Array<[number, string, string | undefined]> = [];
+  for (let i = 0; i < moves.length; i += 2) rows.push([i / 2 + 1, moves[i], moves[i + 1]]);
+  const toMove = chess.isCheckmate()
+    ? 'Checkmate'
+    : chess.isDraw() || chess.isStalemate()
+      ? 'Draw'
+      : moves.length % 2 === 0
+        ? 'White to move'
+        : 'Black to move';
+  const over = chess.isGameOver();
+  const recording = phase === 'recording';
+  const trouble = status?.kind === 'stuck' || status?.kind === 'bumped';
+
+  function overlay() {
+    if (!corners || !size || !showGrid) return null;
+    const h = boardToImage(corners);
+    const quad = (q: number) => {
+      const f = q % 8, r = Math.floor(q / 8);
+      return [project(h, { x: f, y: r }), project(h, { x: f + 1, y: r }), project(h, { x: f + 1, y: r + 1 }), project(h, { x: f, y: r + 1 })].map((p) => `${p.x},${p.y}`).join(' ');
+    };
+    const width = (q: number) => {
+      const f = q % 8, r = Math.floor(q / 8);
+      const a = project(h, { x: f, y: r + 0.5 }), b = project(h, { x: f + 1, y: r + 0.5 });
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    const stroke = size.w / 600;
+    return (
+      <svg class="rec-overlay" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="xMidYMid meet">
+        {last && !trouble && [index(last.from), index(last.to)].map((q) => <polygon key={`l${q}`} points={quad(q)} class="rec-last-sq" />)}
+        {gridLines(h).map(([a, b], i) => (
+          <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="rec-grid" stroke-width={stroke} />
+        ))}
+        {recorded.map((c, q) => {
+          if (c === 0) return null;
+          const p = project(h, { x: (q % 8) + 0.5, y: Math.floor(q / 8) + 0.5 });
+          return <circle key={`d${q}`} cx={p.x} cy={p.y} r={Math.max(stroke * 5, width(q) * 0.13)} class={c === 1 ? 'rec-dot w' : 'rec-dot b'} stroke-width={stroke * 1.6} />;
+        })}
+        {unclear.map((q) => {
+          const p = project(h, { x: (q % 8) + 0.5, y: Math.floor(q / 8) + 0.5 });
+          return <circle key={`u${q}`} cx={p.x} cy={p.y} r={Math.max(stroke * 9, width(q) * 0.26)} class="rec-unclear" stroke-width={stroke * 3} />;
+        })}
+      </svg>
+    );
+  }
 
   return (
-    <div class="screen with-cta">
-      <NavBar
-        left={
-          <a class="icon-btn" href={phase === 'recording' ? undefined : `#/game/${id}`} onClick={phase === 'recording' ? () => void finish() : undefined} aria-label="Close">
-            <Icon name="close" size={22} />
-          </a>
-        }
-        title="Record with camera"
-        subtitle={game ? `${game.white} – ${game.black}` : undefined}
-      />
-      <div class="pad">
-        {error && <p class="notice warn">{error}</p>}
-        {/* The camera keeps running during recording, but is hidden: the screen shows only the status. */}
-        <div class={`cam-frame${phase === 'recording' ? ' rec-hidden' : ''}`} style={{ aspectRatio: aspect }}>
-          <video ref={video} playsInline muted autoPlay />
-        </div>
-        {phase === 'aim' && (
-          <>
-            <p class="muted">
-              Put the phone where it will stay for the whole game (above the board or at the side), with the whole board in view. Set up the
-              starting position, then tap Start. From then on, just play: moves are recorded by themselves.
-            </p>
-            <label class="rec-switch">
-              <input type="checkbox" checked={photos} onChange={togglePhotos} />
-              <span>Save photos of this game on this phone to improve the recogniser</span>
-            </label>
-          </>
-        )}
-        {phase === 'starting' && <p class="notice">{step}</p>}
-        {phase === 'recording' && (
-          <div class="rec-status">
-            <div class="rec-title serif">Recording · move {nextMove}</div>
-            <div class="rec-last serif">{lastMoveText(moves)}</div>
-            <p class={`notice${status?.kind === 'stuck' || status?.kind === 'bumped' ? ' warn' : ''}`}>{statusText(status)}</p>
+    <div class="rec-screen">
+      <div class={`rec-cam${facing === 'user' ? ' mirror' : ''}`}>
+        <video ref={video} playsInline muted autoPlay />
+        {recording && overlay()}
+        {recording && (
+          <div class="rec-signal glass-dark">
+            {trouble ? <span class="rec-led bad" /> : (
+              <span class="rec-bars">
+                {[0, 1, 2].map((i) => <i key={i} class={i < bars ? 'on' : ''} />)}
+              </span>
+            )}
+            {signal}
           </div>
         )}
-        {note && <p class="notice">{note}</p>}
-      </div>
-      <div class="sticky-cta no-tabs">
-        {phase === 'recording' ? (
-          <div class="cam-actions">
-            <button class="btn" onClick={undoLast} disabled={moves.length === 0}>
-              Undo last move
+        <div class="rec-tools">
+          {recording && (
+            <button class="rec-tool glass-dark" onClick={() => setShowGrid(!showGrid)} aria-label={showGrid ? 'Hide grid' : 'Show grid'}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16" /></svg>
             </button>
-            <button class="btn primary" onClick={() => void finish()}>
-              Stop
-            </button>
-          </div>
-        ) : (
-          <button class="btn primary large" onClick={() => void begin()} disabled={!size || !game || phase === 'starting'}>
-            {phase === 'starting' ? 'Starting…' : 'Start'}
+          )}
+          <button class="rec-tool glass-dark" onClick={() => void switchCamera()} aria-label="Switch between front and back camera">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5V7a2 2 0 0 1 2-2h2.2l1.3-1.6h5l1.3 1.6H18a2 2 0 0 1 2 2v1.5" /><path d="M20 15.5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5" /><path d="M8 12a4 4 0 0 1 7-2.6M16 12a4 4 0 0 1-7 2.6" /><path d="M15.5 7v2.6H13M8.5 17v-2.6H11" /></svg>
           </button>
-        )}
+        </div>
       </div>
+
+      <aside class="rec-panel">
+        <div class="rec-head">
+          <div class="rec-state">
+            <span class={`rec-led${trouble ? ' bad' : recording ? '' : ' idle'}`} />
+            {recording ? (trouble ? 'Waiting' : 'Recording') : 'Set up'}
+            {recording && <span class="rec-clock">· {clock}</span>}
+          </div>
+          <button class="rec-close" onClick={() => (recording ? void finish() : (window.location.hash = `#/game/${id}`))} aria-label="Close">
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+
+        {error && <p class="notice warn">{error}</p>}
+
+        {phase !== 'recording' && (
+          <div class="rec-body">
+            <div class="rec-title serif">Record with camera</div>
+            {game && <div class="rec-sub">{game.white} – {game.black}</div>}
+            {phase === 'aim' ? (
+              <>
+                <p class="rec-text">
+                  Put the phone where it will stay for the whole game, above the board or at the side, with the whole board in view. Set up the
+                  starting position and tap Start. Then just play.
+                </p>
+                <label class="rec-switch">
+                  <input type="checkbox" checked={photos} onChange={togglePhotos} />
+                  <span>Save photos of this game on this phone to improve the recogniser</span>
+                </label>
+              </>
+            ) : (
+              <p class="rec-text">{step}</p>
+            )}
+          </div>
+        )}
+
+        {recording && trouble && (
+          <div class="rec-body">
+            <div class="rec-title serif bad">{status?.kind === 'bumped' ? 'Board out of place' : 'Move not clear'}</div>
+            <p class="rec-text">
+              {status?.kind === 'bumped'
+                ? 'The phone or the board seems to have moved. Put it back, or keep the whole board in view.'
+                : 'The circled squares don’t fit a legal move. Put the pieces back as they were, or play the move again.'}
+            </p>
+          </div>
+        )}
+
+        {recording && !trouble && (
+          <div class="rec-body">
+            <div class="rec-label">Last move</div>
+            <div class="rec-lastline">
+              <span class="rec-last serif">{lastMoveText(moves)}</span>
+              <span class="rec-tomove">{toMove}</span>
+            </div>
+            <div class="rec-book">
+              {rows.slice(-6).map(([n, w, b], i, all) => (
+                <div key={n} class="rec-row">
+                  <span class="n">{n}</span>
+                  <span class={i === all.length - 1 && !b ? 'cur' : ''}>{w}</span>
+                  <span class={b ? (i === all.length - 1 ? 'cur' : '') : 'empty'}>{b ?? (over ? '' : '…')}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {note && <p class="rec-note">{note}</p>}
+
+        <div class="rec-actions">
+          {recording ? (
+            <>
+              <button class="btn" onClick={undoLast} disabled={moves.length === 0}>
+                <Icon name="undo" size={18} /> Undo
+              </button>
+              <button class="btn primary" onClick={() => void finish()}>
+                Stop
+              </button>
+            </>
+          ) : (
+            <button class="btn primary" onClick={() => void begin()} disabled={!size || !game || phase === 'starting'}>
+              {phase === 'starting' ? 'Starting…' : 'Start'}
+            </button>
+          )}
+        </div>
+      </aside>
     </div>
   );
 }
