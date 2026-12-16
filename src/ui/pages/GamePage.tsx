@@ -8,6 +8,7 @@ import { automaticEnding, replay, toPgn, type GameResult, type SavedGame } from 
 import { Icon } from '../components/Icon';
 import { NavBar } from '../components/NavBar';
 import { Sheet } from '../components/Sheet';
+import { GLYPH, PromotionSheet } from '../components/PromotionSheet';
 import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
 import { dayLabel, ENGINE_ID, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
@@ -18,7 +19,6 @@ type SaveState = 'saved' | 'saving' | 'failed';
 const START: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 // U+FE0E asks iOS to draw these as text, not emoji.
-const GLYPH: Record<string, string> = { p: '♟︎', n: '♞︎', b: '♝︎', r: '♜︎', q: '♛︎' };
 
 /** Pieces each side has taken, and the material balance, from the board in a FEN. */
 function captured(fen: string) {
@@ -310,30 +310,7 @@ export function GamePage(props: { id: string }) {
         </div>
       </div>
 
-      {promotion && (
-        <Sheet label="Promote to" onClose={() => setPromotion(null)}>
-          <div class="head">
-            <span class="ttl">Promote to</span>
-          </div>
-          <div class="stack">
-            {(
-              [
-                ['q', 'Queen'],
-                ['r', 'Rook'],
-                ['b', 'Bishop'],
-                ['n', 'Knight'],
-              ] as const
-            ).map(([p, label]) => (
-              <button key={p} class="btn" onClick={() => play(promotion.from, promotion.to, p)}>
-                {GLYPH[p]} {label}
-              </button>
-            ))}
-            <button class="btn" onClick={() => setPromotion(null)}>
-              Cancel
-            </button>
-          </div>
-        </Sheet>
-      )}
+      {promotion && <PromotionSheet onChoose={(p) => play(promotion.from, promotion.to, p)} onCancel={() => setPromotion(null)} />}
       {sheet === 'finish' && <EndGameSheet game={game} onChoose={finish} onCancel={() => setSheet(null)} />}
       {moreSheet}
     </div>

@@ -34,9 +34,74 @@ export function classOf(m: MoveReview, bookPlies: number): MoveClass {
   return 'good';
 }
 
+/** A line of moves the card's text mentions, so each move can be shown on the board. */
+export interface CardLine {
+  /** Position the line starts from. */
+  fen: string;
+  /** The moves in SAN, starting from `fen`. */
+  sans: string[];
+}
+
 export interface CoachCard {
   title: string;
   text: string;
+  /** Lines quoted in `text`; their moves become tappable. */
+  lines?: CardLine[];
+}
+
+/** A piece of card text: plain words, or a move from one of the card's lines. */
+export type TextPart = { text: string } | { text: string; line: number; index: number };
+
+const strip = (t: string) => t.replace(/[.,:;)]+$/, '');
+
+/**
+ * Splits card text so the moves of its lines can be tapped. A move counts only
+ * where the text quotes the line from its first move on, and a single move
+ * only when it cannot be a square name (so "the bishop on d6" stays plain).
+ */
+export function splitMoves(text: string, lines: ReadonlyArray<CardLine> = []): TextPart[] {
+  const words = text.split(/(\s+)/);
+  const parts: TextPart[] = [];
+  let i = 0;
+  while (i < words.length) {
+    let matched = /^\s*$/.test(words[i]);
+    if (matched) parts.push({ text: words[i++] });
+    for (let l = 0; l < lines.length && !matched; l++) {
+      const sans = lines[l].sans;
+      let j = 0;
+      const run: number[] = [];
+      for (let k = i; k < words.length && j < sans.length; k++) {
+        if (/^\s+$/.test(words[k])) continue;
+        if (strip(words[k]) !== sans[j]) break;
+        run.push(k);
+        j++;
+      }
+      const single = run.length === 1 && !/[KQRBNx+#=O]/.test(sans[0]);
+      if (run.length >= 1 && !single) {
+        run.forEach((k, index) => {
+          if (k > i) parts.push({ text: words.slice(k === run[0] ? i : run[index - 1] + 1, k).join('') });
+          const word = words[k];
+          const move = strip(word);
+          parts.push({ text: move, line: l, index });
+          if (word.length > move.length) parts.push({ text: word.slice(move.length) });
+        });
+        i = run[run.length - 1] + 1;
+        matched = true;
+      }
+    }
+    if (!matched) {
+      parts.push({ text: words[i] });
+      i++;
+    }
+  }
+  // Merge neighbouring plain parts.
+  const merged: TextPart[] = [];
+  for (const p of parts) {
+    const last = merged[merged.length - 1];
+    if (last && !('line' in last) && !('line' in p)) last.text += p.text;
+    else merged.push({ ...p });
+  }
+  return merged.filter((p) => p.text.length > 0);
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -60,8 +125,20 @@ function chanceLine(m: MoveReview, names: Names): string {
   return `${cap(names.moverPossessive)} winning chance went from ${Math.round(m.winBefore)}% to ${Math.round(m.winAfter)}%.`;
 }
 
+/** The lines a card about `m` can quote: the opponent's reply line, then the best line. */
+export function linesOf(m: MoveReview): CardLine[] {
+  const lines: CardLine[] = [];
+  if (m.replyLine.length) lines.push({ fen: m.fenAfter, sans: m.replyLine });
+  if (m.best && m.best.line.length && !m.playedWasBest) lines.push({ fen: m.fenBefore, sans: m.best.line });
+  return lines;
+}
+
 /** The card for the move as played. */
 export function coachCard(m: MoveReview, cls: MoveClass, names: Names, card: Explanation = explainMove(m, names)): CoachCard {
+  return { ...coachCardText(m, cls, names, card), lines: linesOf(m) };
+}
+
+function coachCardText(m: MoveReview, cls: MoveClass, names: Names, card: Explanation): CoachCard {
   const best = m.best;
   switch (cls) {
     case 'book':
@@ -89,6 +166,11 @@ export function coachCard(m: MoveReview, cls: MoveClass, names: Names, card: Exp
 
 /** The card shown after tapping "Best". */
 export function bestCard(m: MoveReview, card: Explanation): CoachCard | null {
+  const text = bestCardText(m, card);
+  return text && { ...text, lines: m.best ? [{ fen: m.fenBefore, sans: m.best.line }] : [] };
+}
+
+function bestCardText(m: MoveReview, card: Explanation): CoachCard | null {
   const best = m.best;
   if (!best) return null;
   if (m.playedWasBest) return { title: `${m.san} was the best move`, text: whatItDoes(m.fenBefore, m.uci) ?? 'The engine’s top choice here.' };

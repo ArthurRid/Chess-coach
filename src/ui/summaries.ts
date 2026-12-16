@@ -10,7 +10,8 @@ import { isComplete, isUsable, type StoredAnalysis } from '../core/review/analys
 import { buildReport, type GameReport, type MoveReview } from '../core/review/report';
 import type { GameStore } from '../storage/types';
 
-export const ENGINE_ID = 'stockfish-19.0.2-lite-single';
+import { ENGINE_ID } from '../engine';
+export { ENGINE_ID };
 
 export type Outcome = 'won' | 'lost' | 'draw' | 'playing' | 'other';
 

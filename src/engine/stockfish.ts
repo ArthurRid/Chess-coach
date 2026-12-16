@@ -1,6 +1,7 @@
 /** Stockfish 19 "lite, single-threaded" running in a Web Worker. */
 import type { Engine, EngineInfo, EngineResult, SearchLimits } from './types';
 import { LineCollector, parseBestMove, parseInfo } from './uci';
+import { ENGINE_ID } from './index';
 
 const ENGINE_FILE = 'engine/stockfish-19-lite-single.js';
 
@@ -12,7 +13,7 @@ interface Pending {
 }
 
 export class StockfishEngine implements Engine {
-  readonly info: EngineInfo = { name: 'Stockfish 19 lite', id: 'stockfish-19.0.2-lite-single' };
+  readonly info: EngineInfo = { name: 'Stockfish 19 lite', id: ENGINE_ID };
   private worker: Worker;
   private ready: Promise<void>;
   private pending: Pending | null = null;

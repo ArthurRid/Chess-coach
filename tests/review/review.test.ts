@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { analyseGame, isComplete, type StoredAnalysis } from '../../src/core/review/analysis';
+import { analyseGame, isComplete, secondPassPositions, type StoredAnalysis } from '../../src/core/review/analysis';
 import { buildReport } from '../../src/core/review/report';
 import { nodeStockfish } from '../helpers/nodeEngine';
 
 const engine = nodeStockfish();
 afterAll(() => engine.dispose());
 
-const SETTINGS = { nodes: 60_000, multiPv: 3 };
+const SETTINGS = { nodes: 60_000, multiPv: 1, alternatives: 3 };
 const SCHOLARS_MATE = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#'];
 
 describe('game review with the real engine', () => {
@@ -52,8 +52,11 @@ describe('game review with the real engine', () => {
     const counting = { ...engine, info: engine.info, analyse: (...args: Parameters<typeof engine.analyse>) => { analysedAgain++; return engine.analyse(...args); } };
     const finished = await analyseGame({ engine: counting, moves: SCHOLARS_MATE, settings: SETTINGS, existing: saved });
     expect(isComplete(finished)).toBe(true);
-    // 8 positions: 4 already done, the final checkmate needs no engine, so 3 searches remain.
-    expect(analysedAgain).toBe(3);
+    // 8 positions: 4 already done, the final checkmate needs no engine, so 3 first-pass searches remain,
+    // plus one second-pass search (3 lines) for each marked move.
+    const marked = secondPassPositions(finished).length;
+    expect(marked).toBeGreaterThan(0);
+    expect(analysedAgain).toBe(3 + marked);
   }, 60_000);
 
   it('starts over when the game has changed since it was analysed', async () => {

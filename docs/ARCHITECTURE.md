@@ -26,10 +26,24 @@ The full research write-up and decisions are in the project's planning doc. This
 
 ## Engine settings
 
-Lichess's server analysis searches 1,000,000 nodes per position. We use the same node budget so results are comparable and do not depend on how fast the phone is. Every saved analysis records the engine id and settings, so old games can be re-analysed when the engine improves.
+Lichess's server analysis searches 1,000,000 nodes per position with 1 line (MultiPV 1; `manualRequest` in lila's `Work.scala`). The review does the same in two passes (`src/core/review/analysis.ts`):
+
+1. every position with 1 line and 1,000,000 nodes. These scores drive the marks, accuracy, phases and graph;
+2. 3 lines only for the positions before a marked move or missed chance, so those cards can show alternatives. This pass never changes a mark (`tests/review/twoPass.test.ts`).
+
+Retry scores every tried move with the same search and judges it with the same Lichess rule (`src/core/review/retry.ts`).
+
+The formulas match Lichess exactly. The scores do not: the phone runs Stockfish 19 lite (smaller network) while Lichess runs full Stockfish on its servers. Measured on 2026-12-16, about 90% of moves get the same mark (or no mark) as on Lichess. The app says this on the review summary and never claims exact parity.
+
+Every saved analysis records the engine id, settings and `ANALYSIS_VERSION`, so old games are re-analysed when the method changes (version 2 introduced the two passes).
 
 ## Testing
 
-- `tests/core/lichessParity.test.ts` feeds Lichess's own engine scores for 148 games into our code and checks the judgements, judgement counts, game phases, game accuracy and phase accuracy against Lichess's results.
-- Unit tests for each analysis rule and for the UCI parser.
+- `npm test` (fast, runs before every push):
+  - `tests/core/lichessParity.test.ts` feeds Lichess's own engine scores for 148 games into our code and checks the judgements, judgement counts, game phases, game accuracy and phase accuracy against Lichess's results (must stay 100%).
+  - `tests/review/twoPass.test.ts` checks which positions each pass searches, resuming, and that old analyses are redone.
+  - `tests/review/retry.test.ts` checks Retry: the game move, moves inside and outside the top 3, a move that allows mate, promotion to every piece.
+  - `tests/explain/*` check explanation facts, the honest "no simple reason" wording, and tappable moves in card text.
+  - Unit tests for each analysis rule and for the UCI parser.
+- `npm run test:lichess` (slow, about 1.5 s per position): runs our engine on Lichess-analysed games and measures how often our marks agree with Lichess's. Split with `SHARD`, `SHARDS` and `GAMES`. Fails below 85%.
 - The speed test page (`#/benchmark`) measures real engine speed on the phone.

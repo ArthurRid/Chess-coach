@@ -277,6 +277,12 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .coach .ch .chip { width: auto; padding: 4px 8px; }
 .chip2 { margin-left: auto; font-weight: 800; font-size: 13px; background: #2e2a24; padding: 3px 8px; border-radius: 6px; color: #d8d1c3; white-space: nowrap; }
 .coach p { font-size: 15.5px; line-height: 1.42; margin-top: 6px; color: #e4ddcf; }
+.coach p .mv { font: inherit; color: var(--brass); background: none; border: 0; padding: 0 1px; border-radius: 4px; text-decoration: underline; text-decoration-color: rgba(207, 168, 106, 0.45); text-underline-offset: 3px; cursor: pointer; }
+.coach p .mv.on { background: var(--brass); color: var(--on-brass); text-decoration: none; }
+.stepper { display: flex; align-items: center; gap: 6px; margin-top: 9px; padding-top: 8px; border-top: 0.5px solid var(--line); font-size: 13.5px; color: var(--text-2); }
+.stepper span { flex: 1; text-align: center; }
+.stepper b { color: var(--text); }
+.stepper .link { font: inherit; font-weight: 700; color: var(--brass); background: none; border: 0; padding: 6px 4px; }
 .also { margin-top: 9px; padding-top: 9px; border-top: 0.5px solid var(--line); font-size: 13.5px; color: var(--text-2); }
 .also b { color: var(--text); }
 .chip2.white { background: #e6dfd0; color: var(--bg); }

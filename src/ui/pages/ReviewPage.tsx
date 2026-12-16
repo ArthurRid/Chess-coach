@@ -11,9 +11,12 @@ import { findOpening, type OpeningInfo } from '../../core/openings';
 import { analyseGame, isComplete, isUsable, type StoredAnalysis } from '../../core/review/analysis';
 import { buildReport, type GameReport, type MoveReview } from '../../core/review/report';
 import { explainMove, forkThreatAfter, type Names } from '../../core/explain/explain';
-import { bestCard, classOf, coachCard, CLASS_WORD, type CoachCard, type MoveClass } from '../../core/explain/coach';
+import { bestCard, classOf, coachCard, CLASS_WORD, splitMoves, type CardLine, type CoachCard, type MoveClass } from '../../core/explain/coach';
 import { passTurn, threatsAgainstSideToMove } from '../../core/explain/facts';
-import { StockfishEngine } from '../../engine/stockfish';
+import { createEngine } from '../../engine';
+import type { Engine } from '../../engine/types';
+import { classifyTry, judgeTry, type TryVerdict } from '../../core/review/retry';
+import { PromotionSheet } from '../components/PromotionSheet';
 import { EvalGraph } from '../components/EvalGraph';
 import { Icon } from '../components/Icon';
 import { Mark, type MarkKind } from '../components/Mark';
@@ -62,7 +65,7 @@ function leave(fallback: string) {
 }
 
 function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDone: (a: StoredAnalysis) => void }) {
-  const total = props.game.moves.length + 1;
+  const [total, setTotal] = useState(props.game.moves.length + 1);
   const already = props.existing?.positions.filter(Boolean).length ?? 0;
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(already);
@@ -92,16 +95,19 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
     setDoneAtStart(done);
     stopRef.current = false;
     const release = await keepScreenAwake();
-    let engine: StockfishEngine | null = null;
+    let engine: Engine | null = null;
     try {
-      engine = await StockfishEngine.create();
+      engine = await createEngine();
       const store = await getStore();
       const result = await analyseGame({
         engine,
         moves: props.game.moves,
         existing: props.existing,
         save: (a) => store.saveAnalysis(props.game.id, a),
-        onProgress: (d) => setDone(d),
+        onProgress: (d, t) => {
+          setDone(d);
+          setTotal(t);
+        },
         shouldStop: () => stopRef.current,
       });
       if (isComplete(result)) props.onDone(result);
@@ -134,8 +140,8 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
           Analyse this game
         </h1>
         <p class="body-text" style={{ marginTop: '12px' }}>
-          Stockfish looks at every position of the game ({total} positions) as deeply as Lichess's own analysis does, and finds the best 3
-          moves in each. It all runs on this phone.
+          Stockfish looks at every position of the game with the same search size Lichess uses (1 million positions per move), then
+          looks again at the moves it marks to find the best 3 alternatives. It all runs on this phone.
         </p>
         <p class="body-text muted">
           Keep the app open and the screen on. If you leave, the progress so far is saved and the review carries on from there next time.
@@ -211,7 +217,24 @@ function ScoreChip(props: { score: Score; mover?: Color }) {
   return <span class={`chip2${lead ? ` ${lead}` : ''}`}>{formatScore(props.score)}</span>;
 }
 
-function Coach(props: { kind?: MarkKind | null; card: CoachCard; chip?: ComponentChildren; children?: ComponentChildren }) {
+interface Preview {
+  line: CardLine;
+  /** The move of the line shown on the board (0 = its first move). */
+  index: number;
+}
+
+const sameLine = (a: CardLine, b: CardLine) => a.fen === b.fen && a.sans.join(' ') === b.sans.join(' ');
+
+function Coach(props: {
+  kind?: MarkKind | null;
+  card: CoachCard;
+  chip?: ComponentChildren;
+  children?: ComponentChildren;
+  preview?: Preview | null;
+  onTapMove?: (preview: Preview) => void;
+}) {
+  const lines = props.card.lines ?? [];
+  const parts = props.onTapMove ? splitMoves(props.card.text, lines) : [{ text: props.card.text }];
   return (
     <div class="coach">
       <div class="ch">
@@ -219,10 +242,41 @@ function Coach(props: { kind?: MarkKind | null; card: CoachCard; chip?: Componen
         <b>{props.card.title}</b>
         {props.chip}
       </div>
-      {props.card.text && <p>{props.card.text}</p>}
+      {props.card.text && (
+        <p>
+          {parts.map((p, i) =>
+            'line' in p ? (
+              <button
+                key={i}
+                class={`mv${props.preview && sameLine(props.preview.line, lines[p.line]) && props.preview.index === p.index ? ' on' : ''}`}
+                onClick={() => props.onTapMove!({ line: lines[p.line], index: p.index })}
+              >
+                {p.text}
+              </button>
+            ) : (
+              <span key={i}>{p.text}</span>
+            ),
+          )}
+        </p>
+      )}
       {props.children}
     </div>
   );
+}
+
+/** The board after the first `index + 1` moves of a line, with the last of them highlighted. */
+function previewState(p: Preview, orientation: 'white' | 'black'): BoardState {
+  const c = new Chess(p.line.fen);
+  let last: [string, string] | undefined;
+  for (const san of p.line.sans.slice(0, p.index + 1)) {
+    try {
+      const m = c.move(san);
+      last = [m.from, m.to];
+    } catch {
+      break;
+    }
+  }
+  return { fen: c.fen(), orientation, movableColor: null, dests: new Map(), check: c.inCheck(), lastMove: last };
 }
 
 function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: number }) {
@@ -344,7 +398,8 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
           </p>
         )}
         <p class="muted small" style={{ marginTop: '8px' }}>
-          Accuracy, inaccuracies, mistakes and blunders use Lichess's exact formulas. Book means a known opening move. "Missed chance" is our own
+          Accuracy, inaccuracies, mistakes and blunders use Lichess's exact formulas. The scores come from the lighter Stockfish on this
+          phone, so about 1 move in 10 can be marked differently from Lichess. Book means a known opening move. "Missed chance" is our own
           rule: after the opponent's mistake, a move that gave back 10 or more points of winning chance.
         </p>
       </div>
@@ -365,6 +420,29 @@ interface Tried {
   fen: string;
   card: CoachCard;
   kind: MarkKind | null;
+  /** The engine's score after the tried move, once checked. */
+  score?: Score;
+}
+
+const TRY_WORD: Record<TryVerdict['cls'], string> = {
+  best: 'the best move',
+  good: 'a good move',
+  inaccuracy: 'an inaccuracy',
+  mistake: 'a mistake',
+  blunder: 'a blunder',
+};
+
+/** The card for a move tried in Retry, from the engine's verdict. */
+function tryCard(v: TryVerdict, names: Names): CoachCard {
+  const chance = `${cap(names.moverPossessive)} winning chance would be ${Math.round(v.winAfter)}% (it was ${Math.round(v.winBefore)}% before the move).`;
+  if (v.isPlayed) return { title: `${v.san} is the move played`, text: 'Try a different move.' };
+  if (v.cls === 'best') return { title: `Yes! ${v.san} is the best move`, text: `That is the engine’s first choice. ${chance}` };
+  if (v.cls === 'good')
+    return {
+      title: `${v.san} is a good move`,
+      text: `${chance} ${v.winAfter > v.winPlayed + 1 ? 'Better than the move played.' : ''}`.trim(),
+    };
+  return { title: `${v.san} is also ${TRY_WORD[v.cls]}`, text: `${chance} Tap Retry to try again, or Best to see the answer.` };
 }
 
 function MoveScreen(props: {
@@ -381,10 +459,23 @@ function MoveScreen(props: {
   const cls = props.classes[ply - 1];
   const [mode, setMode] = useState<Mode>('move');
   const [tried, setTried] = useState<Tried | null>(null);
+  const [promoting, setPromoting] = useState<{ from: string; to: string } | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const engineRef = useRef<Promise<Engine> | null>(null);
+  const tryToken = useRef(0);
+  useEffect(
+    () => () => {
+      void engineRef.current?.then((e) => e.dispose());
+    },
+    [],
+  );
   const [orientation, setOrientation] = useState<'white' | 'black'>(game.myColor === 'black' ? 'black' : 'white');
   useEffect(() => {
     setMode('move');
     setTried(null);
+    setPromoting(null);
+    setPreview(null);
+    tryToken.current++;
   }, [ply]);
 
   const names = namesFor(game, move);
@@ -415,7 +506,8 @@ function MoveScreen(props: {
     kind = 'best';
     score = best.score;
     marker = best.uci.slice(2, 4);
-    const others = move.alternatives.slice(1);
+    // Only moves that would not have been marked themselves are called good.
+    const others = move.alternatives.slice(1).filter((a) => classifyTry(move, a.uci, a.san, '', a.score).cls === 'good');
     if (others.length)
       extra = (
         <div class="also">
@@ -465,7 +557,7 @@ function MoveScreen(props: {
       kind = null;
       marker = undefined;
     }
-    score = move.scoreBefore;
+    score = tried?.score ?? move.scoreBefore;
   } else {
     state = {
       fen: move.fenAfter,
@@ -486,31 +578,52 @@ function MoveScreen(props: {
       );
   }
 
-  function tryMove(from: string, to: string) {
+  function tryMove(from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') {
     const c = new Chess(move.fenBefore);
-    let played;
-    try {
-      played = c.move({ from, to, promotion: 'q' });
-    } catch {
+    const candidate = c.moves({ verbose: true }).find((m) => m.from === from && m.to === to);
+    if (!candidate) return;
+    if (candidate.isPromotion() && !promotion) {
+      setPromoting({ from, to });
       return;
     }
+    setPromoting(null);
+    const played = c.move({ from, to, promotion });
     const uci = played.from + played.to + (played.promotion ?? '');
-    const rank = move.alternatives.findIndex((a) => a.uci === uci);
-    const result: Tried =
-      rank === 0
-        ? { san: played.san, uci, fen: c.fen(), kind: 'best', card: { title: `Yes! ${played.san} is the best move`, text: 'That is the engine’s top choice here.' } }
-        : rank > 0
-          ? { san: played.san, uci, fen: c.fen(), kind: 'good', card: { title: `${played.san} is also good`, text: `One of the engine’s top 3 moves here. The best was ${move.best?.san}.` } }
-          : uci === move.uci
-            ? { san: played.san, uci, fen: c.fen(), kind: cls, card: { title: `${played.san} is the move played`, text: 'Try a different move.' } }
-            : { san: played.san, uci, fen: c.fen(), kind: null, card: { title: `${played.san} is not one of the top 3`, text: 'Tap Retry to try again, or Best to see the answer.' } };
-    setTried(result);
+    const token = ++tryToken.current;
+    setTried({ san: played.san, uci, fen: c.fen(), kind: null, card: { title: `Checking ${played.san}…`, text: 'The engine is looking at this move.' } });
+    engineRef.current ??= createEngine();
+    void (async () => {
+      let verdict: TryVerdict | null = null;
+      try {
+        verdict = await judgeTry(await engineRef.current!, move, uci);
+      } catch {
+        verdict = null;
+      }
+      if (token !== tryToken.current) return;
+      setTried(
+        verdict
+          ? { san: played.san, uci, fen: verdict.fenAfter, kind: verdict.cls, card: tryCard(verdict, names), score: verdict.scoreAfter }
+          : { san: played.san, uci, fen: c.fen(), kind: null, card: { title: 'Could not check this move', text: 'Tap Retry to try again.' } },
+      );
+    })();
   }
 
   const toggle = (m: Mode) => {
+    tryToken.current++;
+    setPreview(null);
+    setPromoting(null);
+    // In Retry after a try, tapping Retry again starts a new try.
+    if (m === 'retry' && mode === 'retry' && tried) {
+      setTried(null);
+      return;
+    }
     setTried(null);
     setMode(mode === m ? 'move' : m);
   };
+  if (preview) {
+    state = previewState(preview, orientation);
+    marker = undefined;
+  }
   const white = winPercentFromScore(score);
   const isLast = ply >= report.moves.length;
   const who = game.myColor ? (move.color === game.myColor ? 'You' : opponentOf(game)) : move.color === 'white' ? 'White' : 'Black';
@@ -536,23 +649,50 @@ function MoveScreen(props: {
         <span class={white < 12 ? 'dark' : ''}>{formatScore(score)}</span>
       </div>
       <div class="pad">
-        <Coach kind={kind} card={card} chip={
+        <Coach kind={kind} card={card} preview={preview} onTapMove={setPreview} chip={
             mode === 'move' ? (
               <ScoreChip score={move.scoreAfter} mover={move.color} />
             ) : mode === 'best' && move.best ? (
               <ScoreChip score={move.best.score} mover={move.color} />
+            ) : mode === 'retry' && tried?.score ? (
+              <ScoreChip score={tried.score} mover={move.color} />
             ) : undefined
           }>
-          {extra}
+          {preview ? (
+            <div class="stepper">
+              <button class="icon-btn" disabled={preview.index <= 0} onClick={() => setPreview({ ...preview, index: preview.index - 1 })} aria-label="Previous move of the line">
+                <Icon name="back" size={20} />
+              </button>
+              <span>
+                Move {preview.index + 1} of {preview.line.sans.length}: <b>{preview.line.sans[preview.index]}</b>
+              </span>
+              <button
+                class="icon-btn"
+                disabled={preview.index >= preview.line.sans.length - 1}
+                onClick={() => setPreview({ ...preview, index: preview.index + 1 })}
+                aria-label="Next move of the line"
+              >
+                <Icon name="chevron" size={20} />
+              </button>
+              <button class="link" onClick={() => setPreview(null)}>
+                Back
+              </button>
+            </div>
+          ) : (
+            extra
+          )}
         </Coach>
       </div>
       <ChessBoard
-        key={mode + (tried ? 't' : '')}
+        key={mode + (tried ? 't' : '') + (promoting ? 'p' : '') + (preview ? 'v' : '')}
         state={state}
-        onMove={mode === 'retry' && !tried ? tryMove : undefined}
+        onMove={mode === 'retry' && !tried ? (f, t) => tryMove(f, t) : undefined}
         marker={marker && kind ? { square: marker, node: <Mark kind={kind} size={28} /> } : undefined}
       />
       <MoveStrip report={report} classes={props.classes} ply={ply} onPly={props.onPly} />
+      {promoting && (
+        <PromotionSheet onChoose={(p) => tryMove(promoting.from, promoting.to, p)} onCancel={() => setPromoting(null)} />
+      )}
 
       <div class="toolbar">
         <div class="inner">

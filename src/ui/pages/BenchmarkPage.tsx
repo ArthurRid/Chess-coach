@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { StockfishEngine } from '../../engine/stockfish';
+import { createEngine } from '../../engine';
 import type { Engine } from '../../engine/types';
 import {
   LICHESS_NODES,
@@ -34,7 +34,7 @@ export function BenchmarkPage() {
   async function getEngine(): Promise<Engine> {
     if (engineRef.current) return engineRef.current;
     const started = performance.now();
-    const engine = await StockfishEngine.create();
+    const engine = await createEngine();
     setLoadMs(Math.round(performance.now() - started));
     engineRef.current = engine;
     return engine;
@@ -122,9 +122,6 @@ export function BenchmarkPage() {
     setCopied(true);
   }
 
-  const oneLine = searches.find((s) => s.name === 'Middlegame' && s.limits.nodes && s.limits.multiPv === 1);
-  const threeLines = searches.find((s) => s.limits.multiPv === 3);
-  const multiPvFactor = oneLine && threeLines ? threeLines.timeMs / oneLine.timeMs : null;
 
   return (
     <SubPage title="Engine speed test">
@@ -133,7 +130,8 @@ export function BenchmarkPage() {
         app open and the screen on while it runs. The quick test takes under a minute.
       </p>
       <p class="muted">
-        "1 million positions" is the amount of searching Lichess's own server analysis does for every move.
+        "1 million positions" is the amount of searching Lichess's own server analysis does for every move. The app uses the
+        same amount, with a lighter version of Stockfish that fits on a phone.
       </p>
 
       <button class="button primary" disabled={status === 'running' || gameStatus === 'running'} onClick={runQuick}>
@@ -192,12 +190,9 @@ export function BenchmarkPage() {
             <p>
               {game.positions} positions in <strong>{seconds(game.totalMs)}</strong> (about {seconds(game.averageMs)} each,
               slowest {seconds(game.slowestMs)}).
-              {multiPvFactor && (
-                <>
-                  {' '}
-                  With the top 3 moves for every position, expect about {seconds(game.totalMs * multiPvFactor)}.
-                </>
-              )}
+              {' '}
+              A review does this for every position, then looks again with the top 3 moves at the moves it marks (usually
+              about 1 in 5), so expect about {seconds(game.totalMs * 1.2)}.
             </p>
           )}
 

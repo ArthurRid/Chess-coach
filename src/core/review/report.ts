@@ -105,10 +105,16 @@ export function buildReport(analysis: StoredAnalysis): GameReport {
     const before = positions[index]!;
     const after = positions[ply]!;
 
-    const alternatives: LineReview[] = before.lines.map((l) => {
+    // The best move and its score come from the first pass (the one the marks use);
+    // the other top moves from the second pass, when it ran for this position.
+    const toReview = (l: { pv: string[]; score: WhiteScore }): LineReview => {
       const line = uciToSanLine(fenBefore, l.pv);
       return { uci: l.pv[0], san: line[0] ?? l.pv[0], line, score: l.score };
-    });
+    };
+    const alternatives: LineReview[] = before.lines.slice(0, 1).map(toReview);
+    for (const l of before.alternatives ?? before.lines.slice(1)) {
+      if (l.pv[0] && !alternatives.some((a) => a.uci === l.pv[0])) alternatives.push(toReview(l));
+    }
     const best = alternatives[0] ?? null;
     const playedWasBest = best?.uci === uci;
     const advice = judgeMove({ ply: index, eval: before.score }, { ply, eval: after.score }, playedWasBest);

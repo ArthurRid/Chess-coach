@@ -6,7 +6,7 @@ import { nodeStockfish } from '../helpers/nodeEngine';
 
 const engine = nodeStockfish();
 afterAll(() => engine.dispose());
-const SETTINGS = { nodes: 300_000, multiPv: 3 };
+const SETTINGS = { nodes: 300_000, multiPv: 1, alternatives: 3 };
 const names = { mover: 'You', moverPossessive: 'your', opponent: 'your opponent' };
 
 async function review(moves: string) {
