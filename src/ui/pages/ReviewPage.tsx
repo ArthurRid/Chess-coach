@@ -8,12 +8,12 @@ import { toPgn, type SavedGame } from '../../core/game/model';
 import { formatScore, type Color, type Score } from '../../core/lichess/score';
 import { winPercentFromScore } from '../../core/lichess/winPercent';
 import { findOpening, type OpeningInfo } from '../../core/openings';
-import { analyseGame, isComplete, isUsable, type StoredAnalysis } from '../../core/review/analysis';
+import { analyseGame, isComplete, type StoredAnalysis } from '../../core/review/analysis';
 import { buildReport, type GameReport, type MoveReview } from '../../core/review/report';
 import { explainMove, forkThreatAfter, type Names } from '../../core/explain/explain';
 import { bestCard, classOf, coachCard, CLASS_WORD, splitMoves, type CardLine, type CoachCard, type MoveClass } from '../../core/explain/coach';
 import { passTurn, threatsAgainstSideToMove } from '../../core/explain/facts';
-import { createEngine } from '../../engine';
+import { activeFlavor, createEngine, ENGINES } from '../../engine';
 import type { Engine } from '../../engine/types';
 import { classifyTry, judgeTry, type TryVerdict } from '../../core/review/retry';
 import { PromotionSheet } from '../components/PromotionSheet';
@@ -23,7 +23,7 @@ import { Mark, type MarkKind } from '../components/Mark';
 import { NavBar } from '../components/NavBar';
 import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
-import { ENGINE_ID, OUTCOME_WORD, opponentOf, outcomeOf, versus } from '../summaries';
+import { savedReview, OUTCOME_WORD, opponentOf, outcomeOf, versus } from '../summaries';
 import { keepScreenAwake } from '../wakeLock';
 
 export function ReviewPage(props: { id: string; startPly?: number }) {
@@ -38,7 +38,7 @@ export function ReviewPage(props: { id: string; startPly?: number }) {
       setGame(g ?? null);
       if (g) {
         const stored = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
-        if (isUsable(stored, g.moves, ENGINE_ID)) setAnalysis(stored);
+        if (savedReview(stored, g.moves)) setAnalysis(stored);
       }
       setLoaded(true);
     })();
@@ -72,6 +72,8 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
   const [startedAt, setStartedAt] = useState(0);
   const [doneAtStart, setDoneAtStart] = useState(already);
   const [error, setError] = useState('');
+  const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
+  const [engineName, setEngineName] = useState('');
   const stopRef = useRef(false);
   const [now, setNow] = useState(Date.now());
 
@@ -97,7 +99,11 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
     const release = await keepScreenAwake();
     let engine: Engine | null = null;
     try {
-      engine = await createEngine();
+      engine = await createEngine({ onDownload: (loaded, total) => setDownload({ loaded, total }) });
+      setDownload(null);
+      setEngineName(engine.info.name);
+      // Restart the clock so the time estimate doesn't include the download.
+      setStartedAt(Date.now());
       const store = await getStore();
       const result = await analyseGame({
         engine,
@@ -113,6 +119,7 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
       if (isComplete(result)) props.onDone(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setDownload(null);
     } finally {
       engine?.dispose();
       release();
@@ -140,13 +147,25 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
           Analyse this game
         </h1>
         <p class="body-text" style={{ marginTop: '12px' }}>
-          Stockfish looks at every position of the game with the same search size Lichess uses (1 million positions per move), then
+          {activeFlavor() === 'full' ? 'Stockfish 19, the full version,' : 'Stockfish 19 (the lighter version)'} looks at every position of the game with the same search size Lichess uses (1 million positions per move), then
           looks again at the moves it marks to find the best 3 alternatives. It all runs on this phone.
         </p>
         <p class="body-text muted">
           Keep the app open and the screen on. If you leave, the progress so far is saved and the review carries on from there next time.
         </p>
-        {(running || done > 0) && (
+        {download && (
+          <>
+            <div class="progressbar">
+              <div style={{ width: `${download.total ? (download.loaded / download.total) * 100 : 0}%` }} />
+            </div>
+            <p class="muted">
+              Downloading the engine: {Math.round(download.loaded / 1e6)} of {download.total ? Math.round(download.total / 1e6) : ENGINES.full.sizeMb} MB. This
+              happens only once; it is kept on the phone after that.
+            </p>
+          </>
+        )}
+        {!download && engineName && running && <p class="muted small">Engine: {engineName}</p>}
+        {!download && (running || done > 0) && (
           <>
             <div class="progressbar">
               <div style={{ width: `${(done / total) * 100}%` }} />
@@ -398,8 +417,9 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
           </p>
         )}
         <p class="muted small" style={{ marginTop: '8px' }}>
-          Accuracy, inaccuracies, mistakes and blunders use Lichess's exact formulas. The scores come from the lighter Stockfish on this
-          phone, so about 1 move in 10 can be marked differently from Lichess. Book means a known opening move. "Missed chance" is our own
+          Accuracy, inaccuracies, mistakes and blunders use Lichess's exact formulas. {analysis.engineId === ENGINES.full.id
+            ? 'The scores come from the full Stockfish 19 on this phone, so about 1 move in 14 can be marked differently from Lichess.'
+            : 'The scores come from the lighter Stockfish on this phone, so about 1 move in 10 can be marked differently from Lichess.'} Book means a known opening move. "Missed chance" is our own
           rule: after the opponent's mistake, a move that gave back 10 or more points of winning chance.
         </p>
       </div>

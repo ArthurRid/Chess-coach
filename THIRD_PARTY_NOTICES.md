@@ -5,7 +5,7 @@ Chess Coach is licensed under the GNU General Public License v3.0 or later (see 
 | Component | Use in Chess Coach | Licence | Source |
 | --- | --- | --- | --- |
 | Stockfish | Chess engine | GPL-3.0 | https://github.com/official-stockfish/Stockfish |
-| Stockfish.js 19.0.2 (lite, single-threaded build) | Stockfish compiled to WebAssembly, shipped unmodified in `engine/`; its licence text is served as `engine/COPYING.txt` | GPL-3.0 | https://github.com/nmrugg/stockfish.js |
+| Stockfish.js 19.0.2 (full and lite, single-threaded builds) | Stockfish compiled to WebAssembly, shipped unmodified in `engine/`; its licence text is served as `engine/COPYING.txt` | GPL-3.0 | https://github.com/nmrugg/stockfish.js |
 | Stockfish NNUE network nn-61e7af4bb97d (by Chris Bao, sscg13) | Embedded in the engine build | GPL-3.0 (with Stockfish) | https://tests.stockfishchess.org/nns |
 | chess.js 1.4.0 | Rules, legal moves, PGN | BSD-2-Clause, (c) Jeff Hlywa | https://github.com/jhlywa/chess.js |
 | Chessground 10.5.0 | On-screen board | GPL-3.0-or-later, (c) Lichess | https://github.com/lichess-org/chessground |

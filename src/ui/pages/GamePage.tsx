@@ -11,8 +11,8 @@ import { Sheet } from '../components/Sheet';
 import { GLYPH, PromotionSheet } from '../components/PromotionSheet';
 import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
-import { dayLabel, ENGINE_ID, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
-import { isComplete, isUsable, type StoredAnalysis } from '../../core/review/analysis';
+import { dayLabel, savedReview, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
+import { isComplete, type StoredAnalysis } from '../../core/review/analysis';
 
 type SaveState = 'saved' | 'saving' | 'failed';
 
@@ -63,7 +63,7 @@ export function GamePage(props: { id: string }) {
       if (g?.myColor === 'black') setOrientation('black');
       if (g) {
         const a = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
-        setAnalysed(isUsable(a, g.moves, ENGINE_ID) && isComplete(a!));
+        setAnalysed(!!savedReview(a, g.moves) && isComplete(a!));
       }
     })();
   }, [props.id]);

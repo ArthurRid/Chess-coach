@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { createEngine } from '../../engine';
+import { activeFlavor, createEngine, ENGINES, fullEngineFailure, preferredFlavor, setPreferredFlavor, type EngineFlavor } from '../../engine';
 import type { Engine } from '../../engine/types';
 import {
   LICHESS_NODES,
@@ -28,14 +28,34 @@ export function BenchmarkPage() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const engineRef = useRef<Engine | null>(null);
+  const [flavor, setFlavor] = useState<EngineFlavor>(preferredFlavor());
+  const [failure, setFailure] = useState<string | null>(() => {
+    activeFlavor(); // notices a full engine that crashed the page last time
+    return fullEngineFailure();
+  });
+  const [engineName, setEngineName] = useState('');
+
+  function choose(f: EngineFlavor) {
+    setPreferredFlavor(f);
+    setFlavor(f);
+    setFailure(null);
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    setLoadMs(null);
+  }
 
   useEffect(() => () => engineRef.current?.dispose(), []);
 
   async function getEngine(): Promise<Engine> {
     if (engineRef.current) return engineRef.current;
     const started = performance.now();
-    const engine = await createEngine();
+    const engine = await createEngine({
+      onDownload: (loaded, total) =>
+        setStep(`Downloading the full engine: ${Math.round(loaded / 1e6)} of ${total ? Math.round(total / 1e6) : ENGINES.full.sizeMb} MB…`),
+    });
     setLoadMs(Math.round(performance.now() - started));
+    setEngineName(engine.info.name);
+    setFailure(fullEngineFailure());
     engineRef.current = engine;
     return engine;
   }
@@ -94,7 +114,7 @@ export function BenchmarkPage() {
     const lines = [
       'Chess Coach speed test',
       `Device: ${navigator.userAgent}`,
-      `Engine: Stockfish 19 lite (single-threaded)`,
+      `Engine: ${engineName || ENGINES[activeFlavor()].name} (single-threaded)`,
       `Engine load: ${loadMs ?? '?'} ms`,
       ...searches.map(
         (s) => `${s.name} [${describeLimits(s.limits)}]: ${seconds(s.timeMs)}, depth ${s.depth}, ${knps(s.nps)} positions/s`,
@@ -131,8 +151,28 @@ export function BenchmarkPage() {
       </p>
       <p class="muted">
         "1 million positions" is the amount of searching Lichess's own server analysis does for every move. The app uses the
-        same amount, with a lighter version of Stockfish that fits on a phone.
+        same amount.
       </p>
+
+      <h2>Engine</h2>
+      <p class="muted">
+        Full Stockfish 19 is the strongest: in tests it agreed with Lichess's marks more often (93 in 100 moves, against 91 for the
+        lighter one), but it takes about twice as long and needs a one-time {ENGINES.full.sizeMb} MB download. If it doesn't fit in the
+        phone's memory, the app switches to the lighter one by itself.
+      </p>
+      <div class="segmented" role="radiogroup" aria-label="Engine">
+        {(['full', 'lite'] as const).map((f) => (
+          <button key={f} role="radio" aria-checked={flavor === f} class={flavor === f ? 'on' : ''} onClick={() => choose(f)}>
+            {f === 'full' ? 'Full (best)' : 'Lighter (faster)'}
+          </button>
+        ))}
+      </div>
+      {flavor === 'full' && failure && (
+        <p class="notice warn">
+          The full engine couldn't run on this phone, so the lighter one is used. Reason: {failure} Tap "Full (best)" to try again.
+        </p>
+      )}
+      {engineName && <p class="muted small">In use: {engineName}</p>}
 
       <button class="button primary" disabled={status === 'running' || gameStatus === 'running'} onClick={runQuick}>
         {status === 'done' ? 'Run the quick test again' : 'Start the quick test'}

@@ -2,7 +2,7 @@ import { SubPage } from '../components/SubPage';
 
 const CREDITS = [
   { name: 'Stockfish', what: 'Chess engine', licence: 'GPL-3.0', url: 'https://github.com/official-stockfish/Stockfish' },
-  { name: 'Stockfish.js', what: 'Stockfish compiled for the browser (19, lite single-threaded)', licence: 'GPL-3.0', url: 'https://github.com/nmrugg/stockfish.js' },
+  { name: 'Stockfish.js', what: 'Stockfish compiled for the browser (19, full and lite, single-threaded)', licence: 'GPL-3.0', url: 'https://github.com/nmrugg/stockfish.js' },
   { name: 'chess.js', what: 'Chess rules, legal moves and PGN', licence: 'BSD-2-Clause', url: 'https://github.com/jhlywa/chess.js' },
   { name: 'Chessground', what: 'The chessboard (from Lichess)', licence: 'GPL-3.0', url: 'https://github.com/lichess-org/chessground' },
   { name: 'Lichess (lila)', what: 'Accuracy and mistake formulas, rewritten in TypeScript', licence: 'AGPL-3.0', url: 'https://github.com/lichess-org/lila' },

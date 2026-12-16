@@ -33,7 +33,7 @@ Lichess's server analysis searches 1,000,000 nodes per position with 1 line (Mul
 
 Retry scores every tried move with the same search and judges it with the same Lichess rule (`src/core/review/retry.ts`).
 
-The formulas match Lichess exactly. The scores do not: the phone runs Stockfish 19 lite (smaller network) while Lichess runs full Stockfish on its servers. Measured on 2026-12-16, about 90% of moves get the same mark (or no mark) as on Lichess. The app says this on the review summary and never claims exact parity.
+The formulas match Lichess exactly. The scores do not quite: Lichess runs full Stockfish 18 on its servers. The phone runs full Stockfish 19 single-threaded (99 MB wasm, downloaded once and kept in Cache Storage `chess-coach-engine`, handed to the worker as a blob URL after `#`). If it cannot load or start (Safari's memory limit), `src/engine/index.ts` falls back to Stockfish 19 lite and remembers why; a page that dies while the engine starts is detected on the next visit. The owner can switch engines on the speed test page. Measured on 2026-12-16 (12 games, 1M nodes): full 92.9% of moves get the same mark (or no mark) as on Lichess at ~3.1 s per position; lite 90.6% at ~1.6 s. Every analysis stores its engine id: reviews by either engine are shown, but a review is only resumed with the engine that started it. The app says which engine on the review summary and never claims exact parity.
 
 Every saved analysis records the engine id, settings and `ANALYSIS_VERSION`, so old games are re-analysed when the method changes (version 2 introduced the two passes).
 
