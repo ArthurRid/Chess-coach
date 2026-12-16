@@ -7,15 +7,16 @@
   "type": "module",
   "scripts": {
     "copy-engine": "node scripts/copy-engine.mjs",
-    "predev": "npm run copy-engine",
+    "predev": "npm run copy-engine && npm run copy-ort",
     "dev": "vite",
-    "prebuild": "npm run copy-engine",
+    "prebuild": "npm run copy-engine && npm run copy-ort",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:lichess": "LICHESS_AGREEMENT=1 vitest run tests/slow"
+    "test:lichess": "LICHESS_AGREEMENT=1 vitest run tests/slow",
+    "copy-ort": "node scripts/copy-ort.mjs"
   },
   "dependencies": {
     "@fontsource/manrope": "5.3.2",
@@ -23,6 +24,7 @@
     "@lichess-org/chessground": "10.5.0",
     "chess.js": "1.4.0",
     "idb": "^8.0.4",
+    "onnxruntime-web": "1.31.1",
     "preact": "^11.3.0",
     "stockfish": "19.0.2"
   },
