@@ -4,7 +4,7 @@
  * move (no board, no evaluation). Every move is saved at once.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { CameraRecorder, findStartingPosition, type RecorderStatus } from '../../input/camera/cameraRecorder';
+import { CameraRecorder, locateBoard, polishCorners, startFrom, type RecorderStatus } from '../../input/camera/cameraRecorder';
 import { boardToImage, gridLines, project, type Point } from '../../input/camera/geometry';
 import { colours } from '../../input/camera/moveTracker';
 import { Chess } from 'chess.js';
@@ -21,7 +21,18 @@ const PHOTOS_KEY = 'chess-coach.camera.savePhotos';
 /** Training photos are made smaller to save space on the phone. */
 const PHOTO_W = 1280;
 
-type Phase = 'aim' | 'starting' | 'recording';
+type Phase = 'aim' | 'starting' | 'check' | 'recording';
+
+/** The still picture the person checks the grid on before the game starts. */
+interface GridCheck {
+  frame: HTMLCanvasElement;
+  url: string;
+  corners: Point[];
+  /** The app found the board and is sure of the grid. */
+  sure: boolean;
+  found: boolean;
+  moved: boolean;
+}
 
 function beeper() {
   const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -218,28 +229,73 @@ export function RecordCameraPage({ id }: { id: string }) {
     );
   }
 
+  const [check, setCheck] = useState<GridCheck | null>(null);
+  const dragging = useRef<number | null>(null);
+  const checkSvg = useRef<SVGSVGElement>(null);
+
+  /** Start: take a still picture, find the board and lock the grid, then let the person check it. */
   async function begin() {
     const v = video.current;
-    const g = gameRef.current;
-    if (!v || !size || !g) return;
+    if (!v || !size || !gameRef.current) return;
     // Sound can only be switched on by a tap, so prepare it now.
     beep.current = beeper();
     setPhase('starting');
     setNote('');
+    setStep('Looking for the board… The first time, the camera models are loaded, which can take a little while.');
     try {
       const frame = document.createElement('canvas');
       frame.width = size.w;
       frame.height = size.h;
       frame.getContext('2d')!.drawImage(v, 0, 0, size.w, size.h);
-      const found = await findStartingPosition(frame, (text) => setStep(`${text} The first time, the camera models are loaded, which can take a little while.`));
-      if (!found?.corners) {
+      const guess = await locateBoard(frame);
+      if (guess.tooSmall) {
         setPhase('aim');
+        setNote('The board is too small or too flat in the picture to read the far squares. Move the phone closer, or a bit higher, so the board fills more of the picture.');
+        return;
+      }
+      const { w, h } = size;
+      // No board found: offer a grid in the middle to drag onto the board.
+      const corners = guess.corners ?? [
+        { x: w * 0.75, y: h * 0.75 },
+        { x: w * 0.7, y: h * 0.45 },
+        { x: w * 0.3, y: h * 0.45 },
+        { x: w * 0.25, y: h * 0.75 },
+      ];
+      setCheck({ frame, url: frame.toDataURL('image/jpeg', 0.85), corners, sure: guess.sure, found: !!guess.corners, moved: false });
+      setPhase('check');
+    } catch {
+      setPhase('aim');
+      setNote('Something went wrong while starting. Check your internet connection the first time (the camera models are downloaded once), then try again.');
+    }
+  }
+
+  function dragTo(e: PointerEvent) {
+    const i = dragging.current;
+    const svg = checkSvg.current;
+    if (i === null || !svg || !check) return;
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const next = check.corners.map((c, k) => (k === i ? { x: p.x, y: p.y } : c));
+    setCheck({ ...check, corners: next, moved: true });
+  }
+
+  /** The person says the grid is right: read the starting position and start recording. */
+  async function confirmGrid() {
+    const v = video.current;
+    const g = gameRef.current;
+    const c = check;
+    if (!v || !g || !c) return;
+    setPhase('starting');
+    try {
+      const corners = c.moved ? polishCorners(c.frame, c.corners) : c.corners;
+      const found = await startFrom(c.frame, corners, true, (text) => setStep(text));
+      if (!found.corners) {
+        setPhase('check');
         setNote(
-          found?.tooSmall
-            ? 'The board is too small or too flat in the picture to read the far squares. Move the phone closer, or a bit higher, so the board fills more of the picture.'
-            : found && found.matched > 0
-            ? `I can't see the starting position clearly (${found.matched} of 64 squares look right). Check that the whole board is in view and well lit, and that all pieces are on their starting squares.`
-            : "I can't find the board. Check that the whole board is in view and well lit.",
+          found.tooSmall
+            ? 'The board is too small or too flat in the picture to read the far squares. Move the phone closer or higher, and tap Back.'
+            : `I can't see the starting position on this grid (${found.matched} of 64 squares look right). Check the grid lines sit on the squares, that all pieces are on their starting squares, and that the board is well lit.`,
         );
         return;
       }
@@ -261,11 +317,13 @@ export function RecordCameraPage({ id }: { id: string }) {
       recorder.current = r;
       r.start();
       setCorners(found.corners);
+      setCheck(null);
+      setNote('');
       setStartedAt(Date.now());
       setPhase('recording');
     } catch {
-      setPhase('aim');
-      setNote('Something went wrong while starting. Check your internet connection the first time (the camera models are downloaded once), then try again.');
+      setPhase('check');
+      setNote('Something went wrong while starting. Try again.');
     }
   }
 
@@ -325,6 +383,40 @@ export function RecordCameraPage({ id }: { id: string }) {
   const recording = phase === 'recording';
   const trouble = status?.kind === 'stuck' || status?.kind === 'bumped';
 
+  /** The still picture with the grid and four handles to drag onto the board's corners. */
+  function checkOverlay(c: GridCheck) {
+    const { width: w, height: h } = c.frame;
+    const H = boardToImage(c.corners);
+    const stroke = w / 600;
+    return (
+      <>
+        <img class="rec-still" src={c.url} alt="" />
+        <svg
+          ref={checkSvg}
+          class="rec-overlay rec-check"
+          viewBox={`0 0 ${w} ${h}`}
+          preserveAspectRatio="xMidYMid meet"
+          onPointerMove={(e) => dragTo(e as unknown as PointerEvent)}
+          onPointerUp={() => (dragging.current = null)}
+          onPointerCancel={() => (dragging.current = null)}
+        >
+          {gridLines(H).map(([a, b], i) => (
+            <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="rec-grid" stroke-width={stroke * 1.4} />
+          ))}
+          {c.corners.map((p, i) => (
+            <g key={`h${i}`}>
+              <circle cx={p.x} cy={p.y} r={w / 22} class="rec-handle-hit" onPointerDown={(e) => {
+                dragging.current = i;
+                checkSvg.current?.setPointerCapture((e as unknown as PointerEvent).pointerId);
+              }} />
+              <circle cx={p.x} cy={p.y} r={w / 60} class="rec-handle" stroke-width={stroke * 2.5} />
+            </g>
+          ))}
+        </svg>
+      </>
+    );
+  }
+
   function overlay() {
     if (!corners || !size || !showGrid) return null;
     const h = boardToImage(corners);
@@ -359,8 +451,9 @@ export function RecordCameraPage({ id }: { id: string }) {
 
   return (
     <div class="rec-screen">
-      <div class={`rec-cam${facing === 'user' ? ' mirror' : ''}`}>
+      <div class={`rec-cam${facing === 'user' && !check ? ' mirror' : ''}`}>
         <video ref={video} playsInline muted autoPlay />
+        {check && phase !== 'recording' && checkOverlay(check)}
         {recording && overlay()}
         {recording && (
           <div class="rec-signal glass-dark">
@@ -378,9 +471,11 @@ export function RecordCameraPage({ id }: { id: string }) {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16" /></svg>
             </button>
           )}
-          <button class="rec-tool glass-dark" onClick={() => void switchCamera()} aria-label="Switch between front and back camera">
+          {!check && (
+            <button class="rec-tool glass-dark" onClick={() => void switchCamera()} aria-label="Switch between front and back camera">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5V7a2 2 0 0 1 2-2h2.2l1.3-1.6h5l1.3 1.6H18a2 2 0 0 1 2 2v1.5" /><path d="M20 15.5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5" /><path d="M8 12a4 4 0 0 1 7-2.6M16 12a4 4 0 0 1-7 2.6" /><path d="M15.5 7v2.6H13M8.5 17v-2.6H11" /></svg>
-          </button>
+            </button>
+          )}
         </div>
       </div>
 
@@ -398,7 +493,20 @@ export function RecordCameraPage({ id }: { id: string }) {
 
         {error && <p class="notice warn">{error}</p>}
 
-        {phase !== 'recording' && (
+        {phase === 'check' && check && (
+          <div class="rec-body">
+            <div class="rec-title serif">Check the grid</div>
+            <p class="rec-text">
+              {!check.found
+                ? "I couldn't find the board. Drag the four round handles onto the corners of the playing squares (inside the border)."
+                : check.sure
+                  ? 'The lines should sit on the edges of the squares. If they do, tap Looks right. If not, drag a round handle onto the corner of the playing squares.'
+                  : "I'm not sure about the grid. Check that the lines sit on the edges of the squares, all the way to the far side. Drag a round handle onto a corner if they don't."}
+            </p>
+          </div>
+        )}
+
+        {phase !== 'recording' && phase !== 'check' && (
           <div class="rec-body">
             <div class="rec-title serif">Record with camera</div>
             {game && <div class="rec-sub">{game.white} – {game.black}</div>}
@@ -459,6 +567,22 @@ export function RecordCameraPage({ id }: { id: string }) {
               </button>
               <button class="btn primary" onClick={() => void finish()}>
                 Stop
+              </button>
+            </>
+          ) : phase === 'check' ? (
+            <>
+              <button
+                class="btn"
+                onClick={() => {
+                  setCheck(null);
+                  setNote('');
+                  setPhase('aim');
+                }}
+              >
+                Back
+              </button>
+              <button class="btn primary" onClick={() => void confirmGrid()}>
+                Looks right
               </button>
             </>
           ) : (

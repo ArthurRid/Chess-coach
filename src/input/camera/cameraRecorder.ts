@@ -16,7 +16,8 @@ import { boardCorners, boardToImage, project, squaresInFront, type Point } from 
 import { LiveWatcher, type Settled } from './liveWatcher';
 import { colours, MoveTracker, type Belief, type TrackerEvent } from './moveTracker';
 import { readBoard, readSquares, setUpSet, setupSamples } from './recognizer';
-import { snapOnImage } from './snap';
+import { makeGray, snapOnImage, type Gray } from './snap';
+import { lockIsSure, lockStart, polishLock } from './gridLock';
 import { squareBoxes } from './squares';
 
 /** Width of the small picture the fast eye uses. */
@@ -162,24 +163,71 @@ export function whiteSideLift(frame: HTMLCanvasElement, corners: Point[]): numbe
   return white - black;
 }
 
+export interface BoardGuess {
+  /** Where the grid seems to be (a1, h1, h8, a8 up to a turn), in frame pixels. Null: no board found. */
+  corners: Point[] | null;
+  /** True when the grid clearly fits better than any grid one square off. */
+  sure: boolean;
+  /** The board is so small or flat in the picture that the far squares cannot be read reliably. */
+  tooSmall?: boolean;
+}
+
+function grayOf(frame: HTMLCanvasElement): { g: Gray; scale: number } {
+  const scale = Math.min(1, 960 / Math.max(frame.width, frame.height));
+  const w = Math.round(frame.width * scale), h = Math.round(frame.height * scale);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(frame, 0, 0, w, h);
+  return { g: makeGray(w, h, ctx.getImageData(0, 0, w, h).data), scale };
+}
+
+const scaled = (cs: Point[], k: number) => cs.map((p) => ({ x: p.x * k, y: p.y * k }));
+
 /**
- * Finds the board and works out which side is White from the starting
- * position, then adapts the recogniser to this set and light. Returns null if
- * the starting position cannot be seen clearly.
+ * Step 1 of the start: finds the board and locks the grid onto the empty
+ * middle of the starting position. The person then checks the grid (and drags
+ * a corner if needed) before the game starts.
  */
-export async function findStartingPosition(frame: HTMLCanvasElement, onStep: (text: string) => void): Promise<StartResult | null> {
+export async function locateBoard(frame: HTMLCanvasElement): Promise<BoardGuess> {
   const { width: w, height: h } = frame;
-  onStep('Looking for the board…');
   const found = await findBoard(frame, w, h);
-  if (!found) return null;
-  const snapped = snapOnImage(frame, w, h, boardCorners(found, 0));
-  if (smallestSquare(snapped) < MIN_SQUARE * h) return { corners: null, matched: 0, tooSmall: true };
+  if (!found) return { corners: null, sure: false };
+  const rough = boardCorners(found, 0);
+  const snapped = snapOnImage(frame, w, h, rough);
+  const { g, scale } = grayOf(frame);
+  let lock = lockStart(g, scaled(snapped, scale));
+  if (!lockIsSure(lock)) {
+    // The snap can pull a grid a square the wrong way; start again from the finder's own corners.
+    const other = lockStart(g, scaled(rough, scale));
+    if (other.fit.score > lock.fit.score) lock = other;
+  }
+  const corners = scaled(lock.corners, 1 / scale);
+  if (smallestSquare(corners) < MIN_SQUARE * h) return { corners, sure: false, tooSmall: true };
+  return { corners, sure: lockIsSure(lock) };
+}
+
+/** Polishes corners the person placed by hand: small moves only, never a whole square. */
+export function polishCorners(frame: HTMLCanvasElement, corners: Point[]): Point[] {
+  const { g, scale } = grayOf(frame);
+  return scaled(polishLock(g, scaled(corners, scale)), 1 / scale);
+}
+
+/**
+ * Step 2 of the start: works out which side is White from the starting
+ * position, then adapts the recogniser to this set and light. `checked` means
+ * the person confirmed the grid, so it is never moved a square.
+ */
+export async function startFrom(frame: HTMLCanvasElement, corners: Point[], checked: boolean, onStep: (text: string) => void): Promise<StartResult> {
+  const { width: w, height: h } = frame;
+  if (smallestSquare(corners) < MIN_SQUARE * h) return { corners: null, matched: 0, tooSmall: true };
   onStep('Reading the starting position…');
-  let best = await bestTurn(frame, snapped);
-  // The grid can land one square off (a checkerboard looks the same shifted by a square). The
-  // starting position is known, so try the neighbouring grids too and keep the one that fits.
-  if (best.matched < 60) {
-    const H = boardToImage(snapped);
+  let best = await bestTurn(frame, corners);
+  // An unchecked grid can still land one square off (a checkerboard looks the same shifted by a
+  // square). The starting position is known, so try the neighbouring grids too.
+  if (!checked && best.matched < 60) {
+    const H = boardToImage(corners);
     for (const [df, dr] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const shifted = [[0, 0], [8, 0], [8, 8], [0, 8]].map(([x, y]) => project(H, { x: x + df, y: y + dr }));
       const t = await bestTurn(frame, shifted);
@@ -187,10 +235,19 @@ export async function findStartingPosition(frame: HTMLCanvasElement, onStep: (te
       if (best.matched >= 62) break;
     }
   }
-  if (!best || best.matched < 52) return { corners: null, matched: best?.matched ?? 0 };
+  if (best.matched < (checked ? 48 : 52)) return { corners: null, matched: best.matched };
   onStep('Getting to know your chess set…');
   await setUpSet(await setupSamples(frame, w, h, best.corners));
   return best;
+}
+
+/** Both steps without a person checking the grid (used by tests and the camera test page). */
+export async function findStartingPosition(frame: HTMLCanvasElement, onStep: (text: string) => void): Promise<StartResult | null> {
+  onStep('Looking for the board…');
+  const guess = await locateBoard(frame);
+  if (!guess.corners) return null;
+  if (guess.tooSmall) return { corners: null, matched: 0, tooSmall: true };
+  return startFrom(frame, guess.corners, false, onStep);
 }
 
 export class CameraRecorder {

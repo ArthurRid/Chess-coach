@@ -361,6 +361,10 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .rec-cam video { object-fit: contain; }
 .rec-cam.mirror video, .rec-cam.mirror .rec-overlay { transform: scaleX(-1); }
 .rec-overlay { pointer-events: none; }
+.rec-cam .rec-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.rec-overlay.rec-check { pointer-events: auto; touch-action: none; }
+.rec-handle { fill: rgba(207, 168, 106, 0.35); stroke: #cfa86a; pointer-events: none; }
+.rec-handle-hit { fill: transparent; cursor: grab; }
 .rec-grid { stroke: #e9c98f; stroke-opacity: 0.8; }
 .rec-last-sq { fill: #b5cf8f; fill-opacity: 0.62; }
 .rec-dot.w { fill: #f2ece0; stroke: #15130f; }
