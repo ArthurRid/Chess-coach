@@ -10,6 +10,9 @@
  * Stockfish that runs on a phone, so the marks cannot match exactly. This test
  * measures the difference and fails if agreement drops below the level we report.
  */
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import fixture from '../fixtures/lichess-analysed-games.json';
 import { analyseGame } from '../../src/core/review/analysis';
@@ -57,7 +60,9 @@ describe.skipIf(!RUN)('agreement with Lichess marks', () => {
         });
       }
       const result = { shard: SHARD, games: games.length, moves, same, lichessMarks, ourMarks, both, agreement: same / moves };
-      console.log(JSON.stringify(result));
+      // Printed and saved, because a passing test's console output can be hidden.
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+      writeFileSync(join(tmpdir(), `lichess-agreement-${SHARD}.json`), JSON.stringify(result));
       expect(result.agreement).toBeGreaterThanOrEqual(MIN_AGREEMENT);
     },
     24 * 60 * 60 * 1000,

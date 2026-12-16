@@ -13,6 +13,7 @@ const CREDITS = [
   { name: 'Newsreader', what: 'Headline typeface', licence: 'OFL-1.1', url: 'https://github.com/productiontype/Newsreader' },
   { name: 'Fontsource', what: 'Packaging of the two typefaces', licence: 'MIT', url: 'https://github.com/fontsource/font-files' },
   { name: 'idb', what: 'Saving games on the phone', licence: 'ISC', url: 'https://github.com/jakearchibald/idb' },
+  { name: 'ONNX Runtime Web', what: 'Runs the camera board-reading model on the phone (© Microsoft)', licence: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
 ];
 
 export function AboutPage() {
