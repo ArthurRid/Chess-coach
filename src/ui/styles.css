@@ -303,6 +303,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .mstrip-wrap { display: flex; align-items: center; border-bottom: 0.5px solid var(--line); }
 .mstrip-wrap .icon-btn { color: var(--text-3); min-width: 36px; }
 .mstrip { flex: 1; display: flex; align-items: center; overflow-x: auto; white-space: nowrap; padding: 10px 0; scrollbar-width: none; font-size: 15px; }
+/* Room at both ends so the first and last moves can sit in the middle too. */
+.mstrip::before, .mstrip::after { content: ''; flex: 0 0 45%; }
+.swipe-area { touch-action: pan-y; }
 .mstrip::-webkit-scrollbar { display: none; }
 .mstrip > span { display: inline-flex; align-items: center; }
 .mstrip i { font-style: normal; color: var(--text-3); margin: 0 2px 0 8px; }
