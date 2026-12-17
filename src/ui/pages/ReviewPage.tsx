@@ -323,7 +323,7 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
   const themName = game.myColor ? opponentOf(game) : 'Black';
   const count = (c: Color, cls: MoveClass) => report.moves.filter((m, i) => m.color === c && classes[i] === cls).length;
   const phases = (['opening', 'middlegame', 'endgame'] as const).filter(
-    (p) => report.phaseAccuracy[me][p] !== undefined || report.phaseAccuracy[them][p] !== undefined,
+    (p) => report.phaseAccuracy[me][p] !== undefined || report.phaseAccuracy[them][p] !== undefined || report.ungradedPhases.includes(p),
   );
   const outcome = outcomeOf(game);
 
@@ -405,9 +405,17 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
             {phases.map((p, i) => (
               <tr key={p} class={i === 0 ? 'sep' : ''}>
                 <td class="lb">{cap(p)}</td>
-                <td class="c n">{pct(report.phaseAccuracy[me][p])}</td>
-                <td />
-                <td class="c n dim">{pct(report.phaseAccuracy[them][p])}</td>
+                {report.ungradedPhases.includes(p) ? (
+                  <td class="c muted small" colSpan={3}>
+                    Not graded: game already decided
+                  </td>
+                ) : (
+                  <>
+                    <td class="c n">{pct(report.phaseAccuracy[me][p])}</td>
+                    <td />
+                    <td class="c n dim">{pct(report.phaseAccuracy[them][p])}</td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
@@ -422,7 +430,8 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
           they give away even when the game is already decided, so random moves in a lost position still count as mistakes. The
           scores come from {analysis.engineId === ENGINES.full.id ? 'the full Stockfish 19' : 'the lighter Stockfish'} on this phone.
           Book means a known opening move. "Missed chance" is our own rule: after the opponent's mistake, a move that gave back 10 or
-          more points of winning chance.
+          more points of winning chance. A phase is graded only if both players made at least 3 moves in it before the game was
+          decided (a forced mate on the board that was never missed again).
         </p>
       </div>
 

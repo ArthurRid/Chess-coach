@@ -75,6 +75,8 @@ export interface GameReport {
   accuracy: { white: number | null; black: number | null };
   /** Coach accuracy per player and game phase. */
   phaseAccuracy: ReturnType<typeof phaseAccuracies>;
+  /** Phases the game reached but that are not scored for either player (too few moves before the game was decided). */
+  ungradedPhases: GamePhase[];
   /** Lichess's exact numbers, kept for reference and parity tests. */
   lichessAccuracy: { white: number | null; black: number | null };
   lichessPhaseAccuracy: ReturnType<typeof phaseAccuracies>;
@@ -121,6 +123,20 @@ export function beingMated(m: MoveReview): boolean {
   const before = pov(m.scoreBefore, m.color);
   return before.kind === 'mate' && before.mate < 0;
 }
+
+/**
+ * For each move, whether the game was already decided before it: a forced mate was on the board
+ * and stayed on the board until the end (a mate that was later missed does not count, since the
+ * game was still open then).
+ */
+export function decidedMoves(moves: ReadonlyArray<Pick<MoveReview, 'scoreBefore'>>): boolean[] {
+  const decided = new Array<boolean>(moves.length).fill(false);
+  for (let i = moves.length - 1; i >= 0 && moves[i].scoreBefore.kind === 'mate'; i--) decided[i] = true;
+  return decided;
+}
+
+/** A phase is scored only if both players made at least this many moves in it before the game was decided. */
+export const PHASE_MIN_MOVES = 3;
 
 export function buildReport(analysis: StoredAnalysis, options: ReportOptions = {}): GameReport {
   const rating = options.rating ?? DEFAULT_V2.rating;
@@ -229,11 +245,20 @@ export function buildReport(analysis: StoredAnalysis, options: ReportOptions = {
     black: gameAccuracyV2(moves.filter((m) => m.color === 'black' && filter(m)).map((m) => m.v2), settings.p),
   });
   const phaseAccuracy: GameReport['phaseAccuracy'] = { white: {}, black: {} };
+  const ungradedPhases: GamePhase[] = [];
+  const decided = decidedMoves(moves);
   if (division.middle !== null) {
     for (const phase of ['opening', 'middlegame', 'endgame'] as const) {
-      // Moves made while already being mated by force had no choice that mattered, so they say
-      // nothing about how well a phase was played (they still count in the game accuracy, as on Chess.com).
-      const a = coachAccuracy((m) => m.phase === phase && !beingMated(m));
+      // Moves made once a forced mate is on the board say little about how a phase was played, so
+      // a phase is scored for both players or for neither (they still count in the game accuracy, as on Chess.com).
+      const inPhase = (m: MoveReview) => m.phase === phase && !decided[m.ply - 1];
+      const reached = moves.some((m) => m.phase === phase);
+      const enough = (['white', 'black'] as const).every((c) => moves.filter((m) => m.color === c && inPhase(m)).length >= PHASE_MIN_MOVES);
+      if (!enough) {
+        if (reached) ungradedPhases.push(phase);
+        continue;
+      }
+      const a = coachAccuracy(inPhase);
       if (a.white !== null) phaseAccuracy.white[phase] = a.white;
       if (a.black !== null) phaseAccuracy.black[phase] = a.black;
     }
@@ -244,6 +269,7 @@ export function buildReport(analysis: StoredAnalysis, options: ReportOptions = {
     whiteWin,
     accuracy: coachAccuracy(() => true),
     phaseAccuracy,
+    ungradedPhases,
     lichessAccuracy: gameAccuracy(evals),
     lichessPhaseAccuracy: phaseAccuracies(evals, division),
     lichessCounts,
