@@ -65,14 +65,18 @@ export interface CropOptions {
   flip?: boolean;
   /** Multiply the brightness, e.g. 0.8 or 1.2. */
   brightness?: number;
+  /** Only these squares (indexes 0..63), in this order. Default: all 64. */
+  only?: number[];
 }
 
-/** The 64 square tiles as one float array (64 x 3 x 96 x 48, values 0..1), in the order a1..h8. */
+/** The square tiles as one float array (n x 3 x 96 x 48, values 0..1), in the order a1..h8 (or `opts.only`). */
 export function cropSquares(image: CanvasImageSource, width: number, height: number, corners: Point[], opts: CropOptions = {}): Float32Array {
-  const boxes = squareBoxes(corners);
+  const all = squareBoxes(corners);
+  const boxes = opts.only ? opts.only.map((s) => all[s]) : all;
+  const n = boxes.length;
   const canvas = document.createElement('canvas');
   canvas.width = CROP_W;
-  canvas.height = CROP_H * 64;
+  canvas.height = CROP_H * n;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -92,8 +96,8 @@ export function cropSquares(image: CanvasImageSource, width: number, height: num
   const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   const k = (opts.brightness ?? 1) / 255;
   const plane = CROP_W * CROP_H;
-  const out = new Float32Array(64 * 3 * plane);
-  for (let i = 0; i < 64; i++) {
+  const out = new Float32Array(n * 3 * plane);
+  for (let i = 0; i < n; i++) {
     for (let p = 0; p < plane; p++) {
       const src = (i * plane + p) * 4;
       const dst = i * 3 * plane + p;
@@ -108,10 +112,12 @@ export function cropSquares(image: CanvasImageSource, width: number, height: num
 async function embed(tiles: Float32Array): Promise<Float32Array[]> {
   const { session } = await load();
   const ort = await loadOrt();
-  const result = await session.run({ crops: new ort.Tensor('float32', tiles, [64, 3, CROP_H, CROP_W]) });
+  const n = tiles.length / (3 * CROP_H * CROP_W);
+  if (n === 0) return [];
+  const result = await session.run({ crops: new ort.Tensor('float32', tiles, [n, 3, CROP_H, CROP_W]) });
   const all = result.embedding.data as Float32Array;
-  const d = all.length / 64;
-  return Array.from({ length: 64 }, (_, i) => all.slice(i * d, (i + 1) * d));
+  const d = all.length / n;
+  return Array.from({ length: n }, (_, i) => all.slice(i * d, (i + 1) * d));
 }
 
 /** The chess-set setup saved on this phone, if any. */
@@ -140,11 +146,25 @@ export function readingsFrom(head: Head, embeddings: Float32Array[]): SquareRead
   });
 }
 
-/** Reads one photo. Uses this phone's chess-set setup if there is one. */
-export async function readBoard(image: CanvasImageSource, width: number, height: number, corners: Point[]): Promise<BoardReading> {
+/**
+ * Reads one photo. Uses this phone's chess-set setup if there is one, unless
+ * `fresh` is set: then the general model is used, so an old setup (another
+ * set, other light, or one learnt the wrong way round) cannot mislead it.
+ */
+export async function readBoard(image: CanvasImageSource, width: number, height: number, corners: Point[], fresh = false): Promise<BoardReading> {
   const { base } = await load();
   const embeddings = await embed(cropSquares(image, width, height, corners));
-  return { squares: readingsFrom(savedSetHead() ?? base, embeddings), embeddings };
+  return { squares: readingsFrom((fresh ? null : savedSetHead()) ?? base, embeddings), embeddings };
+}
+
+/**
+ * Reads only some squares (the ones that changed), which is much quicker than
+ * all 64. Returns readings in the order of `squares`.
+ */
+export async function readSquares(image: CanvasImageSource, width: number, height: number, corners: Point[], squares: number[]): Promise<SquareReading[]> {
+  const { base } = await load();
+  const embeddings = await embed(cropSquares(image, width, height, corners, { only: squares }));
+  return readingsFrom(savedSetHead() ?? base, embeddings);
 }
 
 /**
