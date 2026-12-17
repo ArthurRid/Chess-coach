@@ -256,8 +256,14 @@ function Coach(props: {
 }) {
   const lines = props.card.lines ?? [];
   const parts = props.onTapMove ? splitMoves(props.card.text, lines) : [{ text: props.card.text }];
+  const box = useRef<HTMLDivElement>(null);
+  // A new move starts at the top of its text, even if the previous one was scrolled.
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = 0;
+  }, [props.card.title, props.card.text]);
   return (
-    <div class="coach">
+    // Fixed height, so the board below never jumps when the text gets longer or shorter.
+    <div class="coach fixed" ref={box}>
       <div class="ch">
         {props.kind && <Mark kind={props.kind} size={24} />}
         <b>{props.card.title}</b>

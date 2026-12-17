@@ -277,6 +277,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 
 /* Move-by-move review (coach card, eval bar, move strip) */
 .coach { background: #1f1c18; border-radius: 14px; padding: 13px 15px 14px; margin-bottom: 12px; }
+/* Move-by-move card: always the height of a title plus four lines of text, so the board
+   below never jumps while stepping or scrubbing. Longer text scrolls inside the card. */
+.coach.fixed { height: 167px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .coach .ch { display: flex; align-items: center; gap: 9px; }
 .coach .ch b { font-size: 17px; font-weight: 800; line-height: 1.25; }
 .coach .ch .chip { width: auto; padding: 4px 8px; }
