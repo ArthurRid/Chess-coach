@@ -10,12 +10,15 @@ import {
   type GameMeasurement,
   type SearchMeasurement,
 } from '../../benchmark/benchmark';
+import { BOT_TEST_PLIES, botTestCrashedLastTime, measureBotSpeed, type BotSpeed } from '../../benchmark/botSpeed';
+import { loadHumanModel } from '../../bots/maia/model';
 import { keepScreenAwake } from '../wakeLock';
 import { analyseDuringGame, setAnalyseDuringGame } from '../store';
 import { SubPage } from '../components/SubPage';
 
 type Status = 'idle' | 'running' | 'done' | 'error';
 
+const BOT_PLIES_TEXT = `${BOT_TEST_PLIES / 2} moves each`;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const knps = (nps: number) => `${Math.round(nps / 1000).toLocaleString('en-GB')}k`;
 
@@ -36,6 +39,9 @@ export function BenchmarkPage() {
   });
   const [engineName, setEngineName] = useState('');
   const [duringGame, setDuringGame] = useState(analyseDuringGame());
+  const [botStatus, setBotStatus] = useState<Status>('idle');
+  const [bots, setBots] = useState<BotSpeed | null>(null);
+  const [botCrashed] = useState(botTestCrashedLastTime);
 
   function choose(f: EngineFlavor) {
     setPreferredFlavor(f);
@@ -112,6 +118,24 @@ export function BenchmarkPage() {
     }
   }
 
+  async function runBots() {
+    setBotStatus('running');
+    setError('');
+    const release = await keepScreenAwake();
+    try {
+      setStep('Loading the engine…');
+      const engine = await getEngine();
+      setBots(await measureBotSpeed(loadHumanModel, engine, setStep));
+      setBotStatus('done');
+      setStep('');
+    } catch (e) {
+      setError(String(e));
+      setBotStatus('error');
+    } finally {
+      release();
+    }
+  }
+
   function reportText(): string {
     const lines = [
       'Chess Coach speed test',
@@ -127,6 +151,14 @@ export function BenchmarkPage() {
         `Full game (${game.positions} positions, 1M nodes, 1 line): total ${seconds(game.totalMs)}, average ${seconds(game.averageMs)}, slowest ${seconds(game.slowestMs)}`,
       );
     }
+    if (bots) {
+      lines.push(
+        `Bots (Maia-3 5M + ${engineName}): Maia load ${seconds(bots.modelLoadMs)}, Maia ${bots.maiaAverageMs} ms per move (slowest ${bots.maiaSlowestMs}), ` +
+          `whole bot move ${bots.moveAverageMs} ms (slowest ${bots.moveSlowestMs}), ${bots.moves} half-moves, ${bots.bookMoves} from the book`,
+        `Bot game: ${bots.pgnMoves}`,
+      );
+    }
+    if (botCrashed) lines.push('Bots: the page closed during the previous bot test');
     return lines.join('\n');
   }
 
@@ -199,7 +231,7 @@ export function BenchmarkPage() {
         ))}
       </div>
 
-      <button class="button primary" disabled={status === 'running' || gameStatus === 'running'} onClick={runQuick}>
+      <button class="button primary" disabled={status === 'running' || gameStatus === 'running' || botStatus === 'running'} onClick={runQuick}>
         {status === 'done' ? 'Run the quick test again' : 'Start the quick test'}
       </button>
 
@@ -241,6 +273,57 @@ export function BenchmarkPage() {
         </table>
       )}
 
+      <h2>Bot speed</h2>
+      <p class="muted">
+        Loads the human-like bot brain (Maia-3, about 21 MB the first time) next to Stockfish and lets two bots play {BOT_PLIES_TEXT}.
+        It checks that your phone can hold both and how fast a bot chooses its move.
+      </p>
+      {botCrashed && (
+        <p class="notice warn">The page closed during the last bot test, probably because the phone ran out of memory. Please send me the results anyway.</p>
+      )}
+      <button class="button" disabled={status === 'running' || gameStatus === 'running' || botStatus === 'running'} onClick={runBots}>
+        {botStatus === 'done' ? 'Run the bot speed test again' : 'Run the bot speed test'}
+      </button>
+      {bots && (
+        <table class="results">
+          <tbody>
+            <tr>
+              <td>Load Maia-3</td>
+              <td>{seconds(bots.modelLoadMs)}</td>
+            </tr>
+            <tr>
+              <td>Maia-3 per move</td>
+              <td>
+                {bots.maiaAverageMs} ms <span class="muted">(slowest {bots.maiaSlowestMs})</span>
+              </td>
+            </tr>
+            <tr>
+              <td>Whole bot move, with the safety check</td>
+              <td>
+                {bots.moveAverageMs} ms <span class="muted">(slowest {bots.moveSlowestMs})</span>
+              </td>
+            </tr>
+            <tr>
+              <td>Bot game</td>
+              <td>
+                {Math.ceil(bots.moves / 2)} moves each, {bots.bookMoves} from the opening book
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {bots && <p class="muted small">{bots.pgnMoves}</p>}
+
+      {(status === 'done' || botStatus === 'done') && (
+        <>
+          <h2>Send me the results</h2>
+          <button class="button primary" onClick={share}>
+            Share results
+          </button>
+          {copied && <p class="muted">Copied. Paste it into our chat.</p>}
+        </>
+      )}
+
       {status === 'done' && (
         <>
           <h2>Full game test (optional)</h2>
@@ -261,11 +344,6 @@ export function BenchmarkPage() {
             </p>
           )}
 
-          <h2>Send me the results</h2>
-          <button class="button primary" onClick={share}>
-            Share results
-          </button>
-          {copied && <p class="muted">Copied. Paste it into our chat.</p>}
         </>
       )}
     </SubPage>

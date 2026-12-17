@@ -22,7 +22,8 @@ The full research write-up and decisions are in the project's planning doc. This
 | `src/input/` (Stage 2) | Ways to enter moves: tap, photo per move, live camera | `MoveSource` interface |
 | `src/input/camera/` | Board geometry (corners to 8×8 grid via a homography), training-photo store (its own IndexedDB database, separate from games), ZIP export | Pure maths in `geometry.ts`; no network |
 | `src/ui/` | Screens (Preact) | Uses the interfaces above, never the implementations' internals |
-| `src/benchmark/` | Engine speed test | |
+| `src/bots/` | Bots to play against: `BotPlayer` interface (`types.ts`), the bot list (`profiles.ts`), opening books (`books.json`, built from Lichess chess-openings by `scripts/build-bot-books.mjs`), style lean, and the move choice (`brain.ts`) | Screens only use `BotPlayer`; the human-move model sits behind `HumanModel` (`maia/model.ts`), the safety check behind `Engine` |
+| `src/benchmark/` | Engine speed test, bot speed test (`botSpeed.ts`) | |
 
 ## Engine settings
 
@@ -40,6 +41,10 @@ Every saved analysis records the engine id, settings and `ANALYSIS_VERSION`, so 
 ## Analysis during the game
 
 `src/core/review/background.ts` (BackgroundAnalyser) runs on the game screen for games that were still going when the screen opened (switch: speed test page, localStorage `chess-coach:analyse-during-game`). It runs the first pass on every new position with the review's settings and saves to the same analysis record; nothing is shown until the review. A take-back keeps all positions before it (`carryOver` in analysis.ts, also used by the review). A running search is never cut short; the analyser moves on after it finishes. When the game ends it also runs the second pass, so the review opens straight to the report. One engine at a time; it is closed when the screen closes, and the review screen carries on from what was saved.
+
+## Bots
+
+A character bot chooses each move in five steps (`src/bots/brain.ts`): its opening book while the game follows one of its lines; otherwise Maia-3 5M (CSSLab, AGPL-3.0, `public/models/maia3-5m.onnx`, run with ONNX Runtime Web) gives the probability that a human of the bot's rating plays each legal move; the bot's taste multiplies these by 0.5 to 2; a quick Stockfish look (20,000 nodes per candidate) throws out candidates whose winning chances fall more than the bot's rating allows; one of the rest is picked at random by probability. The Machine plays Stockfish's best move at 1,000,000 nodes. `tests/bots/maia.test.ts` checks the encoding against the official Python code on 72 positions (fixture made by `scripts/maia3/check.py`). Measured ratings, the bot picker and play come in later steps.
 
 ## Testing
 

@@ -7,13 +7,14 @@ const CREDITS = [
   { name: 'Chessground', what: 'The chessboard (from Lichess)', licence: 'GPL-3.0', url: 'https://github.com/lichess-org/chessground' },
   { name: 'Lichess (lila)', what: 'Accuracy and mistake formulas, rewritten in TypeScript', licence: 'AGPL-3.0', url: 'https://github.com/lichess-org/lila' },
   { name: 'scalachess', what: 'Winning-chance formula and game-phase rules, rewritten in TypeScript', licence: 'MIT', url: 'https://github.com/lichess-org/scalachess' },
-  { name: 'Lichess chess-openings', what: 'Opening names', licence: 'CC0', url: 'https://github.com/lichess-org/chess-openings' },
+  { name: 'Maia-3', what: 'Human-like move model behind the bots (CSSLab, University of Toronto)', licence: 'AGPL-3.0', url: 'https://github.com/CSSLab/maia3' },
+  { name: 'Lichess chess-openings', what: "Opening names and the bots' favourite openings", licence: 'CC0', url: 'https://github.com/lichess-org/chess-openings' },
   { name: 'Preact', what: 'User interface', licence: 'MIT', url: 'https://github.com/preactjs/preact' },
   { name: 'Manrope', what: 'Interface typeface', licence: 'OFL-1.1', url: 'https://github.com/googlefonts/manrope' },
   { name: 'Newsreader', what: 'Headline typeface', licence: 'OFL-1.1', url: 'https://github.com/productiontype/Newsreader' },
   { name: 'Fontsource', what: 'Packaging of the two typefaces', licence: 'MIT', url: 'https://github.com/fontsource/font-files' },
   { name: 'idb', what: 'Saving games on the phone', licence: 'ISC', url: 'https://github.com/jakearchibald/idb' },
-  { name: 'ONNX Runtime Web', what: 'Runs the camera board-reading model on the phone (© Microsoft)', licence: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
+  { name: 'ONNX Runtime Web', what: 'Runs the camera board-reading model and the bot model on the phone (© Microsoft)', licence: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
 ];
 
 export function AboutPage() {

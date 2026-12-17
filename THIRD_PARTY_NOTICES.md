@@ -9,13 +9,18 @@ Chess Coach is licensed under the GNU General Public License v3.0 or later (see 
 | Stockfish NNUE network nn-61e7af4bb97d (by Chris Bao, sscg13) | Embedded in the engine build | GPL-3.0 (with Stockfish) | https://tests.stockfishchess.org/nns |
 | chess.js 1.4.0 | Rules, legal moves, PGN | BSD-2-Clause, (c) Jeff Hlywa | https://github.com/jhlywa/chess.js |
 | Chessground 10.5.0 | On-screen board | GPL-3.0-or-later, (c) Lichess | https://github.com/lichess-org/chessground |
-| Lichess chess-openings | Opening names (`src/core/openings/openings.json`, built by `scripts/build-openings.mjs`) | CC0 | https://github.com/lichess-org/chess-openings |
+| Lichess chess-openings | Opening names (`src/core/openings/openings.json`, built by `scripts/build-openings.mjs`) and the bots' favourite openings (`src/bots/books.json`, built by `scripts/build-bot-books.mjs`) | CC0 | https://github.com/lichess-org/chess-openings |
+| Maia-3 5M (Daniel Monroe, George Eilender, Philip Chalmers, Zhenwei Tang, Ashton Anderson; CSSLab, University of Toronto) | Human-like move model behind the bots: `public/models/maia3-5m.onnx`, the released weights converted to ONNX without changes to the numbers; `src/bots/maia/encode.ts` reimplements its input and output format. Licence text in `public/licences/maia3-AGPL-3.0.txt` | AGPL-3.0 | https://github.com/CSSLab/maia3 , https://huggingface.co/UofTCSSLab/Maia3-5M |
 | Preact | User interface | MIT | https://github.com/preactjs/preact |
 | idb | IndexedDB helper | ISC | https://github.com/jakearchibald/idb |
 | Manrope typeface (via @fontsource/manrope 5.3.2) | Interface text, self-hosted; licence text in `public/licences/Manrope-OFL.txt` | SIL OFL-1.1, (c) The Manrope Project Authors | https://github.com/googlefonts/manrope |
 | Newsreader typeface (via @fontsource/newsreader 5.3.1) | Headlines and big numbers, self-hosted; licence text in `public/licences/Newsreader-OFL.txt` | SIL OFL-1.1, (c) The Newsreader Project Authors | https://github.com/productiontype/Newsreader |
 | Fontsource | Packaging of the two typefaces (CSS) | MIT | https://github.com/fontsource/font-files |
-| ONNX Runtime Web 1.31.1 | Runs the camera recogniser on the phone (WebAssembly); licence text in `public/licences/onnxruntime-MIT.txt` | MIT, (c) Microsoft Corporation | https://github.com/microsoft/onnxruntime |
+| ONNX Runtime Web 1.31.1 | Runs the camera recogniser and the bots' Maia-3 model on the phone (WebAssembly); licence text in `public/licences/onnxruntime-MIT.txt` | MIT, (c) Microsoft Corporation | https://github.com/microsoft/onnxruntime |
+
+## Bot model
+
+`public/models/maia3-5m.onnx` is Maia-3 5M from "Chessformer: A Unified Architecture for Chess Modeling" (ICLR 2026), converted from the published PyTorch checkpoint to ONNX by this project (RMSNorm written out as plain operations; outputs match the original to 0.00002). It is under the GNU Affero General Public License v3; GPL-3.0 section 13 allows it to be combined with this GPL-3.0-or-later app. Its source code is at the link above.
 
 ## Camera model
 
