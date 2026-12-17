@@ -70,7 +70,7 @@ function upNextOf(all: GameSummary[]): UpNext {
       label: 'Up next',
       title: k ? `Move ${k.moveNumber} against ${opponentOf(g)}` : `Your game against ${opponentOf(g)}`,
       text: k
-        ? `${k.san} dropped your winning chances from ${Math.round(k.winBefore)}% to ${Math.round(k.winAfter)}%.${more}`
+        ? `${k.san} dropped your winning chances from ${Math.round(k.chanceBefore)}% to ${Math.round(k.chanceAfter)}%.${more}`
         : 'No mistakes found in this game. Have a look at the best moves anyway.',
       button: 'Review',
       href: `#/review/${g.id}${k ? `/${k.ply}` : ''}`,

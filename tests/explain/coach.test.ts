@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forkThreatAfter } from '../../src/core/explain/explain';
-import { classOf } from '../../src/core/explain/coach';
+import { classOf, coachCard } from '../../src/core/explain/coach';
 import type { MoveReview } from '../../src/core/review/report';
 
 describe('fork threats', () => {
@@ -18,12 +18,28 @@ describe('fork threats', () => {
 
 describe('move classes', () => {
   const move = (over: Partial<MoveReview>) => ({ ply: 10, judgement: null, missedChance: false, playedWasBest: false, ...over }) as MoveReview;
-  it('puts Lichess judgements first, then book, missed chance, best and good', () => {
+  it('puts judgements first, then book, missed chance, best, excellent and good', () => {
     expect(classOf(move({ ply: 2, judgement: 'Inaccuracy' }), 4)).toBe('inaccuracy');
     expect(classOf(move({ ply: 3, playedWasBest: true }), 4)).toBe('book');
     expect(classOf(move({ missedChance: true }), 4)).toBe('missed');
     expect(classOf(move({ playedWasBest: true }), 4)).toBe('best');
     expect(classOf(move({}), 4)).toBe('good');
+    expect(classOf(move({ quality: 'excellent' }), 4)).toBe('excellent');
+    expect(classOf(move({ quality: 'best' }), 4)).toBe('best');
     expect(classOf(move({ judgement: 'Blunder', missedChance: true }), 4)).toBe('blunder');
+  });
+});
+
+describe('chance line in decided games', () => {
+  const base = { ply: 20, moveNumber: 10, color: 'white', san: 'a3', uci: 'a2a3', judgement: 'Blunder', missedChance: false, playedWasBest: false, best: null, replyLine: [], replyUci: [], alternatives: [] };
+  const v2 = { ply: 20, color: 'white', pawnsLost: 4, practical: 0.02, objective: 0.3, loss: 0.3, cls: 'blunder', accuracy: 9 };
+  const names = { mover: 'You', moverPossessive: 'your', opponent: 'your opponent' };
+  const text = (chanceBefore: number, chanceAfter: number) =>
+    coachCard({ ...base, chanceBefore, chanceAfter, v2 } as unknown as MoveReview, 'blunder', names, {}).text;
+  it('says what was given away when the game was already lost', () => {
+    expect(text(5, 3)).toContain('already lost, but this gave away about 4 pawns');
+  });
+  it('shows the winning chance when the game was still open', () => {
+    expect(text(46, 18)).toContain('winning chance went from 46% to 18%');
   });
 });

@@ -76,7 +76,7 @@ export function explainMove(m: MoveReview, names: Names): Explanation {
       result.whyBad += ` ${reply.sans[0]} is a fork: it attacks ${fork.targets.map((t) => `${the(t.type)} on ${t.square}`).join(' and ')} at once.`;
       principleVotes.unshift('forks');
     }
-  } else if (m.winBefore - m.winAfter >= 5 && reply.sans[0]) {
+  } else if ((m.chanceBefore - m.chanceAfter >= 5 || m.v2.pawnsLost >= 1) && reply.sans[0]) {
     // No material is lost at once: say what the opponent's best reply does, in board facts.
     const replyFacts = m.replyUci[0] ? moveFeatures(m.fenAfter, m.replyUci[0]) : null;
     const target = replyFacts?.fork
@@ -160,7 +160,7 @@ export function explainMove(m: MoveReview, names: Names): Explanation {
     principleVotes.push('developFirst');
   }
   if (m.missedChance) principleVotes.unshift('punishMistakes');
-  if (principleVotes.length === 0) principleVotes.push(m.winBefore > 60 ? 'keepAdvantage' : 'blunderCheck');
+  if (principleVotes.length === 0) principleVotes.push(m.chanceBefore > 60 ? 'keepAdvantage' : 'blunderCheck');
   const id = principleVotes[0];
   result.principle = { id, ...PRINCIPLES[id] };
   return result;

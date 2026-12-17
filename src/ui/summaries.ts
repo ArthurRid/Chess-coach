@@ -2,7 +2,7 @@
  * Per-game facts the Home, Games and Progress screens show: result from the
  * owner's point of view, and (for analysed games) accuracy, mistake counts and
  * the move that cost the most. Built from the stored analyses with the same
- * Lichess-exact report the review screen uses.
+ * coach report the review screen uses.
  */
 import type { SavedGame } from '../core/game/model';
 import type { Color } from '../core/lichess/score';
@@ -63,7 +63,7 @@ export function summarise(game: SavedGame, analysis: StoredAnalysis | undefined)
   const report = buildReport(analysis);
   const mine = report.moves.filter((m) => m.color === side);
   let keyMove: MoveReview | null = null;
-  for (const m of mine) if (m.judgement && (!keyMove || m.winBefore - m.winAfter > keyMove.winBefore - keyMove.winAfter)) keyMove = m;
+  for (const m of mine) if (m.judgement && (!keyMove || m.chanceBefore - m.chanceAfter > keyMove.chanceBefore - keyMove.chanceAfter)) keyMove = m;
   return {
     ...base,
     report,

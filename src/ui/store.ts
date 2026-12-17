@@ -45,3 +45,4 @@ export function analyseDuringGame(): boolean {
 export function setAnalyseDuringGame(on: boolean): void {
   localStorage.setItem(ANALYSE_DURING_GAME_KEY, on ? 'on' : 'off');
 }
+

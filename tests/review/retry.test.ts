@@ -45,6 +45,8 @@ describe('classifyTry (no engine)', () => {
     uci: 'd2d4',
     fenBefore: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
     scoreBefore: cp(30),
+    scoreAfter: cp(20),
+    rating: 1500,
     winBefore: winPercentFromScore(cp(30)),
     winAfter: winPercentFromScore(cp(20)),
     best: { uci: 'g1f3', san: 'Nf3', line: [], score: cp(30) },
@@ -53,10 +55,11 @@ describe('classifyTry (no engine)', () => {
   it('marks the engine’s first choice as best', () => {
     expect(classifyTry(move, 'g1f3', 'Nf3', '', cp(30)).cls).toBe('best');
   });
-  it('marks a move that loses little as good, even outside the top 3', () => {
-    expect(classifyTry(move, 'h2h3', 'h3', '', cp(10)).cls).toBe('good');
+  it('marks a move that loses little as excellent or good, even outside the top 3', () => {
+    expect(classifyTry(move, 'h2h3', 'h3', '', cp(10)).cls).toBe('excellent');
+    expect(classifyTry(move, 'h2h3', 'h3', '', cp(10)).judgement).toBeNull();
   });
-  it('uses Lichess’s thresholds for worse moves', () => {
+  it('uses the coach thresholds for worse moves', () => {
     expect(classifyTry(move, 'a2a3', 'a3', '', cp(-50)).cls).toBe('inaccuracy');
     expect(classifyTry(move, 'a2a3', 'a3', '', cp(-100)).cls).toBe('mistake');
     expect(classifyTry(move, 'a2a3', 'a3', '', cp(-250)).cls).toBe('blunder');

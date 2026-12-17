@@ -193,7 +193,7 @@ function AnalysePanel(props: { game: SavedGame; existing?: StoredAnalysis; onDon
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : v.toFixed(1));
 const moveLabel = (m: MoveReview) => `${m.moveNumber}${m.color === 'white' ? '.' : '…'} ${m.san}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const CLASSES: MoveClass[] = ['book', 'best', 'good', 'inaccuracy', 'mistake', 'missed', 'blunder'];
+const CLASSES: MoveClass[] = ['book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'missed', 'blunder'];
 
 function namesFor(game: SavedGame, move: MoveReview): Names {
   if (game.myColor === move.color) return { mover: 'You', moverPossessive: 'your', opponent: 'your opponent' };
@@ -207,10 +207,10 @@ function verdictOf(report: GameReport, game: SavedGame): string {
   const side = game.myColor;
   let k: MoveReview | null = null;
   for (const m of report.moves)
-    if (m.judgement && (!side || m.color === side) && (!k || m.winBefore - m.winAfter > k.winBefore - k.winAfter)) k = m;
+    if (m.judgement && (!side || m.color === side) && (!k || m.chanceBefore - m.chanceAfter > k.chanceBefore - k.chanceAfter)) k = m;
   if (!k) return side ? 'No inaccuracies, mistakes or blunders by you in this game.' : 'No inaccuracies, mistakes or blunders in this game.';
   const your = side ? 'your' : `${k.color === 'white' ? 'White' : 'Black'}'s`;
-  return `The biggest swing was ${moveLabel(k)}, which took ${your} winning chance from ${Math.round(k.winBefore)}% to ${Math.round(k.winAfter)}%.`;
+  return `The biggest swing was ${moveLabel(k)}, which took ${your} winning chance from ${Math.round(k.chanceBefore)}% to ${Math.round(k.chanceAfter)}%.`;
 }
 
 function headlineOf(game: SavedGame): string {
@@ -418,10 +418,11 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
           </p>
         )}
         <p class="muted small" style={{ marginTop: '8px' }}>
-          Accuracy, inaccuracies, mistakes and blunders use Lichess's exact formulas. {analysis.engineId === ENGINES.full.id
-            ? 'The scores come from the full Stockfish 19 on this phone, so about 1 move in 14 can be marked differently from Lichess.'
-            : 'The scores come from the lighter Stockfish on this phone, so about 1 move in 10 can be marked differently from Lichess.'} Book means a known opening move. "Missed chance" is our own
-          rule: after the opponent's mistake, a move that gave back 10 or more points of winning chance.
+          Moves are scored by how much they lower the chance of winning, on one fixed scale for every player, and by how much
+          they give away even when the game is already decided, so random moves in a lost position still count as mistakes. The
+          scores come from {analysis.engineId === ENGINES.full.id ? 'the full Stockfish 19' : 'the lighter Stockfish'} on this phone.
+          Book means a known opening move. "Missed chance" is our own rule: after the opponent's mistake, a move that gave back 10 or
+          more points of winning chance.
         </p>
       </div>
 
@@ -447,6 +448,7 @@ interface Tried {
 
 const TRY_WORD: Record<TryVerdict['cls'], string> = {
   best: 'the best move',
+  excellent: 'an excellent move',
   good: 'a good move',
   inaccuracy: 'an inaccuracy',
   mistake: 'a mistake',
@@ -455,13 +457,13 @@ const TRY_WORD: Record<TryVerdict['cls'], string> = {
 
 /** The card for a move tried in Retry, from the engine's verdict. */
 function tryCard(v: TryVerdict, names: Names): CoachCard {
-  const chance = `${cap(names.moverPossessive)} winning chance would be ${Math.round(v.winAfter)}% (it was ${Math.round(v.winBefore)}% before the move).`;
+  const chance = `${cap(names.moverPossessive)} winning chance would be ${Math.round(v.chanceAfter)}% (it was ${Math.round(v.chanceBefore)}% before the move).`;
   if (v.isPlayed) return { title: `${v.san} is the move played`, text: 'Try a different move.' };
   if (v.cls === 'best') return { title: `Yes! ${v.san} is the best move`, text: `That is the engine’s first choice. ${chance}` };
-  if (v.cls === 'good')
+  if (v.cls === 'good' || v.cls === 'excellent')
     return {
-      title: `${v.san} is a good move`,
-      text: `${chance} ${v.winAfter > v.winPlayed + 1 ? 'Better than the move played.' : ''}`.trim(),
+      title: `${v.san} is ${TRY_WORD[v.cls]}`,
+      text: `${chance} ${v.chanceAfter > v.chancePlayed + 1 ? 'Better than the move played.' : ''}`.trim(),
     };
   return { title: `${v.san} is also ${TRY_WORD[v.cls]}`, text: `${chance} Tap Retry to try again, or Best to see the answer.` };
 }
@@ -528,7 +530,7 @@ function MoveScreen(props: {
     score = best.score;
     marker = best.uci.slice(2, 4);
     // Only moves that would not have been marked themselves are called good.
-    const others = move.alternatives.slice(1).filter((a) => classifyTry(move, a.uci, a.san, '', a.score).cls === 'good');
+    const others = move.alternatives.slice(1).filter((a) => classifyTry(move, a.uci, a.san, '', a.score).judgement === null);
     if (others.length)
       extra = (
         <div class="also">

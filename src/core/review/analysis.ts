@@ -114,8 +114,9 @@ export function firstPassDone(analysis: StoredAnalysis): boolean {
  * got a mark (inaccuracy, mistake, blunder) or is a missed chance. Needs the first pass.
  */
 export function secondPassPositions(analysis: StoredAnalysis): number[] {
+  // Coach marks and Lichess's own marks both get the deeper look.
   const report = buildReport(analysis);
-  return report.moves.filter((m) => m.judgement || m.missedChance).map((m) => m.ply - 1);
+  return report.moves.filter((m) => m.judgement || m.lichessJudgement || m.missedChance).map((m) => m.ply - 1);
 }
 
 export function isComplete(analysis: StoredAnalysis): boolean {
