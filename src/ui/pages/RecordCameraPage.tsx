@@ -4,7 +4,7 @@
  * move (no board, no evaluation). Every move is saved at once.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { CameraRecorder, patternOn, polishCorners, START_NEEDED, startFrom, type RecorderStatus } from '../../input/camera/cameraRecorder';
+import { CameraRecorder, locateBoard, patternOn, polishCorners, START_NEEDED, startFrom, type RecorderStatus } from '../../input/camera/cameraRecorder';
 import { boardCorners, boardToImage, gridLines, project, type Point } from '../../input/camera/geometry';
 import { advice, checkGeometry, MIN_ANGLE, MIN_PATTERN, type SetupCheck } from '../../input/camera/gridCheck';
 import { colours } from '../../input/camera/moveTracker';
@@ -28,6 +28,17 @@ type Phase = 'aim' | 'starting' | 'check' | 'recording';
  * The still picture the person sets the grid on before the game starts. The
  * person taps the four corners; the app never starts from a grid it guessed.
  */
+/**
+ * How the app's grid guess compared with the grid that passed the check, for the training note:
+ * "auto ok" (within a quarter square), "auto fixed" (you moved it), or "tapped" (no guess).
+ */
+function gridNote(guess: Point[] | undefined, final: Point[], frame: HTMLCanvasElement): string {
+  if (!guess) return 'tapped';
+  const side = Math.hypot(final[0].x - final[2].x, final[0].y - final[2].y) / (8 * Math.SQRT2);
+  const off = Math.max(...final.map((p) => Math.min(...guess.map((q) => Math.hypot(p.x - q.x, p.y - q.y)))));
+  return `${off <= side / 4 ? 'auto ok' : 'auto fixed'} (off ${(off / side).toFixed(2)} sq, ${frame.width}x${frame.height})`;
+}
+
 interface GridCheck {
   frame: HTMLCanvasElement;
   url: string;
@@ -39,6 +50,12 @@ interface GridCheck {
   /** Pieces seen right at the start (out of 64), and the squares that looked wrong. */
   matched?: number;
   wrong?: number[];
+  /** The app's own guess at the grid (shown first; your fixes to it are saved to train it). */
+  guess?: Point[];
+  /** Still looking for the board. */
+  finding?: boolean;
+  /** You chose Redo and tapped the corners yourself. */
+  tapped?: boolean;
 }
 
 function beeper() {
@@ -212,7 +229,7 @@ export function RecordCameraPage({ id }: { id: string }) {
     analyser.current.update(list, false);
   }
 
-  function savePhotoOf(frame: HTMLCanvasElement, corners: Point[], fen: string) {
+  function savePhotoOf(frame: HTMLCanvasElement, corners: Point[], fen: string, note = 'camera recording') {
     if (!photosRef.current) return;
     const k = Math.min(1, PHOTO_W / frame.width);
     const c = document.createElement('canvas');
@@ -228,7 +245,7 @@ export function RecordCameraPage({ id }: { id: string }) {
           height: c.height,
           corners: corners.map((p) => ({ x: p.x / frame.width, y: p.y / frame.height })),
           fen,
-          note: 'camera recording',
+          note,
         }).catch(() => undefined);
       },
       'image/jpeg',
@@ -251,8 +268,22 @@ export function RecordCameraPage({ id }: { id: string }) {
     frame.width = size.w;
     frame.height = size.h;
     frame.getContext('2d')!.drawImage(v, 0, 0, size.w, size.h);
-    setCheck({ frame, url: frame.toDataURL('image/jpeg', 0.85), corners: [], moved: false });
+    setCheck({ frame, url: frame.toDataURL('image/jpeg', 0.85), corners: [], moved: false, finding: true });
     setPhase('check');
+    // The app's own guess at the grid comes first; you fix it if it's off. Only a grid that then
+    // passes the check is kept (with the photo) to train the board finder.
+    void locateBoard(frame)
+      .then((g) => g.corners && !checkGeometry(g.corners, frame.width, frame.height).problems.includes('grid-off') ? g.corners : null)
+      .catch(() => null)
+      .then((guess) =>
+        setCheck((prev) =>
+          !prev || prev.frame !== frame
+            ? prev
+            : prev.corners.length === 0 && guess
+              ? { ...prev, corners: guess, guess, finding: false }
+              : { ...prev, finding: false },
+        ),
+      );
   }
 
   /** A tap on the still picture adds a corner until there are four. */
@@ -317,6 +348,7 @@ export function RecordCameraPage({ id }: { id: string }) {
         setPhase('check');
         return;
       }
+      savePhotoOf(c.frame, found.corners, new Chess().fen(), `setup check; grid ${gridNote(c.guess, found.corners, c.frame)}`);
       release.current = await keepScreenAwake();
       const r = new CameraRecorder(v, found.corners, g.moves, {
         onMoves: (list, event) => {
@@ -497,12 +529,17 @@ export function RecordCameraPage({ id }: { id: string }) {
     return (
       <div class="rec-body">
         <div class="rec-title serif">{c.corners.length < 4 ? 'Tap the 4 corners' : r ? 'Not ready yet' : 'Check the grid'}</div>
-        {c.corners.length < 4 ? (
+        {c.finding && c.corners.length === 0 ? (
+          <p class="rec-text">Looking for the board… You can also tap the four corners yourself.</p>
+        ) : c.corners.length < 4 ? (
           <p class="rec-text">
             Tap the four corners of the playing squares (inside the border), in any order. {c.corners.length > 0 && `${4 - c.corners.length} to go.`}
           </p>
         ) : !r ? (
-          <p class="rec-text">The lines should sit on the edges of the squares. Drag a round handle if a corner is off, then tap Check.</p>
+          <p class="rec-text">
+            {c.guess && !c.tapped ? 'This is my guess at the grid. ' : ''}The lines should sit on the edges of the squares. Drag a round handle if a corner is off
+            {c.guess && !c.tapped ? ', or tap Redo to tap the corners yourself' : ''}, then tap Check.{c.guess && !c.tapped ? ' Your fixes help teach the app to find the board.' : ''}
+          </p>
         ) : null}
         {lines.length > 0 && (
           <ul class="rec-checks">
@@ -646,7 +683,7 @@ export function RecordCameraPage({ id }: { id: string }) {
                 New photo
               </button>
               {check && check.corners.length > 0 && (
-                <button class="btn" onClick={() => setCheck({ ...check, corners: [], moved: false, result: undefined, wrong: undefined, matched: undefined })}>
+                <button class="btn" onClick={() => setCheck({ ...check, corners: [], moved: false, result: undefined, wrong: undefined, matched: undefined, tapped: true })}>
                   Redo
                 </button>
               )}
