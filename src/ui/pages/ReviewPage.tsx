@@ -23,6 +23,7 @@ import { Mark, type MarkKind } from '../components/Mark';
 import { NavBar } from '../components/NavBar';
 import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
+import { nearestToCentre, useSwipe } from '../components/swipe';
 import { savedReview, OUTCOME_WORD, opponentOf, outcomeOf, versus } from '../summaries';
 import { keepScreenAwake } from '../wakeLock';
 
@@ -502,6 +503,14 @@ function MoveScreen(props: {
     [],
   );
   const [orientation, setOrientation] = useState<'white' | 'black'>(game.myColor === 'black' ? 'black' : 'white');
+  const swipe = useSwipe(
+    (dir) => {
+      const to = dir === 'next' ? ply + 1 : ply - 1;
+      if (to >= 1 && to <= report.moves.length) props.onPly(to);
+    },
+    // While trying a move in Retry, finger movements on the board move pieces instead.
+    !(mode === 'retry' && !tried),
+  );
   useEffect(() => {
     setMode('move');
     setTried(null);
@@ -715,12 +724,17 @@ function MoveScreen(props: {
           )}
         </Coach>
       </div>
-      <ChessBoard
-        key={mode + (tried ? 't' : '') + (promoting ? 'p' : '') + (preview ? 'v' : '')}
-        state={state}
-        onMove={mode === 'retry' && !tried ? (f, t) => tryMove(f, t) : undefined}
-        marker={marker && kind ? { square: marker, node: <Mark kind={kind} size={28} /> } : undefined}
-      />
+      <div
+        class="swipe-area"
+        {...swipe}
+      >
+        <ChessBoard
+          key={mode + (tried ? 't' : '') + (promoting ? 'p' : '') + (preview ? 'v' : '')}
+          state={state}
+          onMove={mode === 'retry' && !tried ? (f, t) => tryMove(f, t) : undefined}
+          marker={marker && kind ? { square: marker, node: <Mark kind={kind} size={28} /> } : undefined}
+        />
+      </div>
       <MoveStrip report={report} classes={props.classes} ply={ply} onPly={props.onPly} />
       {promoting && (
         <PromotionSheet onChoose={(p) => tryMove(promoting.from, promoting.to, p)} onCancel={() => setPromoting(null)} />
@@ -749,24 +763,78 @@ function MoveScreen(props: {
   );
 }
 
-/** All moves on one line with their symbols; the current one is kept in view. */
+/**
+ * All moves on one line with their symbols; the current one is kept in the middle. Scrolling the
+ * strip by hand makes the move that ends up in the middle the one shown, as in Chess.com's review.
+ */
 function MoveStrip(props: { report: GameReport; classes: MoveClass[]; ply: number; onPly: (p: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const touching = useRef(false);
+  const byHand = useRef(false);
+  const settle = useRef<number | undefined>(undefined);
+  const centre = (smooth: boolean) => {
     const el = ref.current?.querySelector('.cur') as HTMLElement | null;
-    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth / 2 + el.offsetWidth / 2;
-  }, [props.ply]);
+    if (el && ref.current) {
+      const left = el.offsetLeft - ref.current.clientWidth / 2 + el.offsetWidth / 2;
+      if (smooth) ref.current.scrollTo({ left, behavior: 'smooth' });
+      else ref.current.scrollLeft = left;
+    }
+  };
+  useEffect(() => centre(false), [props.ply]);
+  useEffect(() => () => window.clearTimeout(settle.current), []);
+
+  /** After a hand scroll comes to rest: show the move in the middle. */
+  function settled() {
+    const strip = ref.current;
+    if (!strip || touching.current || !byHand.current) return;
+    byHand.current = false;
+    const buttons = [...strip.querySelectorAll<HTMLElement>('button[data-ply]')];
+    const i = nearestToCentre(
+      buttons.map((b) => b.offsetLeft + b.offsetWidth / 2),
+      strip.scrollLeft + strip.clientWidth / 2,
+    );
+    if (i < 0) return;
+    const ply = Number(buttons[i].dataset.ply);
+    if (ply !== props.ply) props.onPly(ply);
+    else centre(true);
+  }
+  function onScroll() {
+    window.clearTimeout(settle.current);
+    if (byHand.current) settle.current = window.setTimeout(settled, 140);
+  }
+
   const n = props.report.moves.length;
   return (
     <div class="mstrip-wrap">
       <button class="icon-btn" disabled={props.ply <= 1} onClick={() => props.onPly(props.ply - 1)} aria-label="Previous move">
         <Icon name="back" size={20} />
       </button>
-      <div class="mstrip" ref={ref}>
+      <div
+        class="mstrip"
+        ref={ref}
+        onScroll={onScroll}
+        onTouchStart={() => {
+          touching.current = true;
+          byHand.current = true;
+          window.clearTimeout(settle.current);
+        }}
+        onTouchEnd={() => {
+          touching.current = false;
+          window.clearTimeout(settle.current);
+          settle.current = window.setTimeout(settled, 140);
+        }}
+      >
         {props.report.moves.map((m, i) => (
           <span key={m.ply}>
             {m.color === 'white' && <i>{m.moveNumber}.</i>}
-            <button class={m.ply === props.ply ? 'cur' : ''} onClick={() => props.onPly(m.ply)}>
+            <button
+              data-ply={m.ply}
+              class={m.ply === props.ply ? 'cur' : ''}
+              onClick={() => {
+                byHand.current = false;
+                props.onPly(m.ply);
+              }}
+            >
               {props.classes[i] !== 'good' && <Mark kind={props.classes[i]} size={16} />}
               {m.san}
             </button>
