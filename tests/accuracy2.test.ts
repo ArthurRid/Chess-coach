@@ -49,7 +49,7 @@ describe('coach accuracy v2 matches the reference calculation used for fitting',
   const cases: Record<string, { white: number; black: number; ws: number[] }> = {
     level: { white: 87.79653952293718, black: 76.1021015962646, ws: [0.3, 0.2, 0.4, -0.6, -0.5, -0.5, -2.5, -2.4, 1.0, 0.9, 0.9] },
     lost: { white: 96.50145228544679, black: 100.0, ws: [-6, -6.2, -9, -9.1, -14, -13.5, -25, -24, -1004, -1003, -1002] },
-    won: { white: 98.23315462475742, black: 24.175135992162033, ws: [4, 4.1, 8, 7.9, 12, 11, 1003, 1002, 1001, 1000] },
+    won: { white: 94.00062765018254, black: 24.175135992162033, ws: [4, 4.1, 8, 7.9, 12, 11, 1003, 1002, 1001, 1000] },
   };
   // 1000 + N: White mates in N; -1000 - N: Black mates in N; 1000 itself: White has mated; -1000: White is mated.
   const score = (v: number): Score => (v === 1000 ? mateGiven : Math.abs(v) >= 1000 ? mate(v > 0 ? v - 1000 : v + 1000) : cp(Math.round(v * 100)));
@@ -63,6 +63,22 @@ describe('coach accuracy v2 matches the reference calculation used for fitting',
       expect(gameAccuracyV2(moves.filter((m) => m.color === 'black'), 0.5)!).toBeCloseTo(c.black, 6);
     });
   }
+});
+
+describe('coach accuracy v2 in won positions', () => {
+  const judge = (before: Score, after: Score) =>
+    judgeMoveV2({ ply: 1, color: 'white', fenBefore: START, scoreBefore: before, scoreAfter: after, playedWasBest: false });
+  it('a missed mate in one still counts, but is not a blunder while far ahead', () => {
+    const m = judge(mate(1), mate(5));
+    expect(['inaccuracy', 'mistake']).toContain(m.cls);
+    expect(m.accuracy).toBeLessThan(80);
+  });
+  it('giving back half of a big lead counts', () => {
+    expect(judge(cp(1480), cp(830)).accuracy).toBeLessThan(50);
+  });
+  it('a non-engine move that gives up pawns is never called Best', () => {
+    expect(judge(cp(1800), cp(1750)).cls).not.toBe('best');
+  });
 });
 
 describe('coach accuracy v2: the engine move is never penalised', () => {
