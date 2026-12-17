@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
 import { ChessBoard } from '../../board/ChessBoard';
 import { legalDests } from '../../board/legal';
@@ -764,43 +764,84 @@ function MoveScreen(props: {
 }
 
 /**
- * All moves on one line with their symbols; the current one is kept in the middle. Scrolling the
- * strip by hand makes the move that ends up in the middle the one shown, as in Chess.com's review.
+ * All moves on one line with their symbols. Scrubbing the strip with a finger works like a video
+ * timeline: while it moves (finger down or gliding after release), the move nearest the middle is
+ * shown on the board at once. When it comes to rest, CSS scroll snapping centres that move. Next,
+ * Back and tapping a move scroll the strip to the move instead (and are not mistaken for scrubbing).
  */
 function MoveStrip(props: { report: GameReport; classes: MoveClass[]; ply: number; onPly: (p: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  /** True while a finger is on the strip or the strip glides after a finger scroll. */
+  const scrubbing = useRef(false);
   const touching = useRef(false);
-  const byHand = useRef(false);
-  const settle = useRef<number | undefined>(undefined);
-  const centre = (smooth: boolean) => {
-    const el = ref.current?.querySelector('.cur') as HTMLElement | null;
-    if (el && ref.current) {
-      const left = el.offsetLeft - ref.current.clientWidth / 2 + el.offsetWidth / 2;
-      if (smooth) ref.current.scrollTo({ left, behavior: 'smooth' });
-      else ref.current.scrollLeft = left;
-    }
+  /** The ply the strip itself picked last, so that ply is not scrolled to again. */
+  const picked = useRef(props.ply);
+  const frame = useRef(0);
+  const rest = useRef<number | undefined>(undefined);
+  const onPly = useRef(props.onPly);
+  onPly.current = props.onPly;
+  const current = useRef(props.ply);
+  current.current = props.ply;
+  /** Centre of every move button in scroll coordinates, measured once per layout. */
+  const centres = useRef<{ x: number[]; plies: number[] } | null>(null);
+  const measure = () => {
+    const buttons = [...(ref.current?.querySelectorAll<HTMLElement>('button[data-ply]') ?? [])];
+    centres.current = { x: buttons.map((b) => b.offsetLeft + b.offsetWidth / 2), plies: buttons.map((b) => Number(b.dataset.ply)) };
   };
-  useEffect(() => centre(false), [props.ply]);
-  useEffect(() => () => window.clearTimeout(settle.current), []);
+  useEffect(() => {
+    measure();
+    const onResize = () => measure();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      cancelAnimationFrame(frame.current);
+      window.clearTimeout(rest.current);
+    };
+  }, [props.report]);
 
-  /** After a hand scroll comes to rest: show the move in the middle. */
-  function settled() {
+  // Next, Back, a tap or a board swipe: bring the move to the middle (not when the strip picked it).
+  useLayoutEffect(() => {
+    if (props.ply === picked.current && scrubbing.current) return;
+    picked.current = props.ply;
     const strip = ref.current;
-    if (!strip || touching.current || !byHand.current) return;
-    byHand.current = false;
-    const buttons = [...strip.querySelectorAll<HTMLElement>('button[data-ply]')];
-    const i = nearestToCentre(
-      buttons.map((b) => b.offsetLeft + b.offsetWidth / 2),
-      strip.scrollLeft + strip.clientWidth / 2,
-    );
+    const el = strip?.querySelector('.cur') as HTMLElement | null;
+    if (strip && el) strip.scrollLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
+  }, [props.ply]);
+
+  /** Shows the move nearest the middle; at most once per screen frame. */
+  function follow() {
+    const strip = ref.current;
+    if (!strip) return;
+    if (!centres.current) measure();
+    const c = centres.current!;
+    const i = nearestToCentre(c.x, strip.scrollLeft + strip.clientWidth / 2);
     if (i < 0) return;
-    const ply = Number(buttons[i].dataset.ply);
-    if (ply !== props.ply) props.onPly(ply);
-    else centre(true);
+    const ply = c.plies[i];
+    if (ply !== current.current) {
+      picked.current = ply;
+      onPly.current(ply);
+    }
   }
   function onScroll() {
-    window.clearTimeout(settle.current);
-    if (byHand.current) settle.current = window.setTimeout(settled, 140);
+    if (!scrubbing.current) return;
+    if (!frame.current)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        follow();
+      });
+    // The glide after release has ended once no scroll event came for a moment.
+    window.clearTimeout(rest.current);
+    if (!touching.current) rest.current = window.setTimeout(stop, 150);
+  }
+  function stop() {
+    follow();
+    scrubbing.current = false;
+    // Settle the chosen move exactly in the middle, in case the snap stopped a little short.
+    const strip = ref.current;
+    const el = strip?.querySelector('.cur') as HTMLElement | null;
+    if (!strip || !el) return;
+    const target = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
+    if (Math.abs(strip.scrollLeft - target) > 1) strip.scrollTo({ left: target, behavior: 'smooth' });
   }
 
   const n = props.report.moves.length;
@@ -815,13 +856,17 @@ function MoveStrip(props: { report: GameReport; classes: MoveClass[]; ply: numbe
         onScroll={onScroll}
         onTouchStart={() => {
           touching.current = true;
-          byHand.current = true;
-          window.clearTimeout(settle.current);
+          scrubbing.current = true;
+          window.clearTimeout(rest.current);
         }}
         onTouchEnd={() => {
           touching.current = false;
-          window.clearTimeout(settle.current);
-          settle.current = window.setTimeout(settled, 140);
+          window.clearTimeout(rest.current);
+          rest.current = window.setTimeout(stop, 150);
+        }}
+        onTouchCancel={() => {
+          touching.current = false;
+          rest.current = window.setTimeout(stop, 150);
         }}
       >
         {props.report.moves.map((m, i) => (
@@ -831,7 +876,7 @@ function MoveStrip(props: { report: GameReport; classes: MoveClass[]; ply: numbe
               data-ply={m.ply}
               class={m.ply === props.ply ? 'cur' : ''}
               onClick={() => {
-                byHand.current = false;
+                scrubbing.current = false;
                 props.onPly(m.ply);
               }}
             >
