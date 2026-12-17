@@ -1,5 +1,5 @@
 /**
- * Coach accuracy (version 2, experimental, not shown in the app yet).
+ * Coach accuracy (version 2), shown in the app.
  *
  * Unlike the Lichess accuracy in `src/core/lichess/`, which stays exactly as Lichess
  * computes it, this measures each move with rating-aware expected points, plus an
@@ -15,9 +15,14 @@ export const PAWN_CAP = 20;
 export const MATE_STEP = 0.5;
 /** The objective part is judged on the curve of a strong club player, whatever the mover's rating. */
 export const OBJECTIVE_RATING = 2100;
-/** The objective part counts fully up to +2 pawns for the mover and is gone from +6. */
+/** The objective part counts fully up to +2 pawns for the mover and falls to OBJECTIVE_WINNING_WEIGHT from +6. */
 export const OBJECTIVE_FULL_UNTIL = 2;
 export const OBJECTIVE_ZERO_FROM = 6;
+/** In clearly won positions, giving back part of the lead (or a forced mate) still counts at this weight. */
+export const OBJECTIVE_WINNING_WEIGHT = 0.5;
+/** A move that leaves the mover at least this many pawns ahead is at worst a mistake, never a blunder. */
+export const STILL_WINNING = 5;
+export const STILL_WINNING_MAX_LOSS = 0.2;
 /** Losses beyond a queen's worth add nothing more to the objective part. */
 export const OBJECTIVE_PAWN_CAP = 9;
 
@@ -126,8 +131,8 @@ const THRESHOLDS: ReadonlyArray<[number, V2Class]> = [
   [0.2, 'mistake'],
 ];
 
-export function classify(loss: number, playedWasBest: boolean): V2Class {
-  if (playedWasBest || loss <= 0.001) return 'best';
+export function classify(loss: number, playedWasBest: boolean, pawnsLost = 0): V2Class {
+  if (playedWasBest || (loss <= 0.001 && pawnsLost <= 0.1)) return 'best';
   for (const [limit, cls] of THRESHOLDS) if (loss <= limit) return cls;
   return 'blunder';
 }
@@ -142,15 +147,21 @@ export function judgeMoveV2(m: V2Input, settings: V2Settings = DEFAULT_V2): V2Mo
   const s1 = forSide(m.scoreAfter, m.color);
   const pawnsLost = Math.max(0, s0 - s1);
   const practical = Math.max(0, expectedPoints(s0, settings.rating) - expectedPoints(s1, settings.rating));
-  // The objective part fades out when the mover is clearly winning: going from +12 to +8
-  // is a slower win, not a blunder, and big scores are the least precise.
-  const fade = s0 <= OBJECTIVE_FULL_UNTIL ? 1 : s0 >= OBJECTIVE_ZERO_FROM ? 0 : (OBJECTIVE_ZERO_FROM - s0) / (OBJECTIVE_ZERO_FROM - OBJECTIVE_FULL_UNTIL);
-  // Mates count as the cap here, so a faster mate against a lost player is not an extra loss.
-  const capped = (x: number) => Math.max(-PAWN_CAP, Math.min(PAWN_CAP, x));
+  // The objective part weighs less when the mover is clearly winning (big scores are the
+  // least precise), but never nothing: giving back half a winning lead still counts.
+  const fade = Math.max(
+    OBJECTIVE_WINNING_WEIGHT,
+    s0 <= OBJECTIVE_FULL_UNTIL ? 1 : s0 >= OBJECTIVE_ZERO_FROM ? 0 : (OBJECTIVE_ZERO_FROM - s0) / (OBJECTIVE_ZERO_FROM - OBJECTIVE_FULL_UNTIL),
+  );
+  // For the losing side mates count as the cap, so being mated faster in a lost position is
+  // not an extra loss. For the winning side they keep their value, so a missed mate counts.
+  const capped = (x: number) => (s0 > 0 ? x : Math.max(-PAWN_CAP, Math.min(PAWN_CAP, x)));
   const d = Math.min(Math.max(0, capped(s0) - capped(s1)), OBJECTIVE_PAWN_CAP);
   const objective = fade * (expectedPoints(0, OBJECTIVE_RATING) - expectedPoints(-d, OBJECTIVE_RATING));
-  const loss = Math.max(practical, objective);
-  const cls: V2Class = forced ? 'forced' : classify(settings.classifyOnCombined ? loss : practical, m.playedWasBest);
+  let loss = Math.max(practical, objective);
+  // Still far ahead after the move: a slower win is at worst a mistake.
+  if (s0 > 0 && s1 >= STILL_WINNING) loss = Math.min(loss, STILL_WINNING_MAX_LOSS);
+  const cls: V2Class = forced ? 'forced' : classify(settings.classifyOnCombined ? loss : practical, m.playedWasBest, pawnsLost);
   return { ply: m.ply, color: m.color, pawnsLost, practical, objective, loss, cls, accuracy: 100 * Math.exp(-settings.k * loss) };
 }
 

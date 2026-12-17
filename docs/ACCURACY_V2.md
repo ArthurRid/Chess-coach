@@ -26,13 +26,19 @@ rest of the review (full Stockfish 19, 1M nodes per position).
 3. **Two losses per move.** If the move played is the engine's best move, the loss is 0 (any change
    in score is search noise). Otherwise, with s0 the score before (best play) and s1 after:
    - practical `P = max(0, EP(s0, R) − EP(s1, R))`;
-   - objective `O = f(s0) · (EP(0, 2100) − EP(−min(d, 9), 2100))`, with `d = max(0, s0 − s1)` after
-     capping both at ±20 (mates count as 20, so being mated faster is not an extra loss). This
-     is what the same pawns would cost a strong club player in a level game. `f` is 1 up to +2 pawns
-     for the mover and fades to 0 at +6, because +12 → +8 is a slower win, not a blunder.
-   - the move's loss is `L = max(P, O)`.
-4. **Class**, on L, with Chess.com's published expected-points thresholds: Best (engine's move or
-   L ≤ 0.001), Excellent ≤ 0.02, Good ≤ 0.05, Inaccuracy ≤ 0.10, Mistake ≤ 0.20, Blunder above.
+   - objective `O = f(s0) · (EP(0, 2100) − EP(−min(d, 9), 2100))`, with `d = max(0, s0 − s1)`. When
+     the mover is not ahead (s0 ≤ 0) both scores are first capped at ±20, so being mated faster in a
+     lost position is not an extra loss; when ahead, mates keep their value, so a missed mate counts.
+     This is what the same pawns would cost a strong club player in a level game. `f` is 1 up to
+     +2 pawns for the mover and falls to 0.5 at +6 and beyond: giving back part of a winning lead
+     still counts, at half weight.
+   - the move's loss is `L = max(P, O)`, but at most 0.20 (a Mistake, never a Blunder) when the
+     mover is still at least +5 after the move: that is a slower win.
+   - (Changed 2026-12-17 after a real game scored too high: before, `f` fell to 0 at +6 and mates
+     were always capped, so missing a mate in one in a won position scored 100%. Held-out gap to
+     Chess.com 4.6 points instead of 4.8; masters 95.3, engine 97.8, random vs random 20.5.)
+4. **Class**, on L, with Chess.com's published expected-points thresholds: Best (engine's move, or
+   L ≤ 0.001 with at most 0.1 pawn given up), Excellent ≤ 0.02, Good ≤ 0.05, Inaccuracy ≤ 0.10, Mistake ≤ 0.20, Blunder above.
    Moves with one legal option are "forced" and left out.
 5. **Move accuracy** `A = 100 · e^(−k·L)`, k = 8. Mated / has mated count as ±33 pawns.
 6. **Game accuracy**: power mean of move accuracies, `(mean(A^p))^(1/p)`, p = 0.5.

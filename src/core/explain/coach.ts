@@ -8,6 +8,7 @@
  * - missed: our own missed-chance rule;
  * - best: the engine's top choice (or as good as it).
  */
+import { pov } from '../lichess/score';
 import type { MoveReview } from '../review/report';
 import { explainMove, type Explanation, type Names } from './explain';
 import { moveFeatures, NAME, type PieceType } from './facts';
@@ -124,6 +125,14 @@ function whatItDoes(fen: string, uci: string): string | null {
 }
 
 function chanceLine(m: MoveReview, names: Names): string {
+  const before = pov(m.scoreBefore, m.color);
+  const after = pov(m.scoreAfter, m.color);
+  if (before.kind === 'mate' && before.mate > 0) {
+    const n = before.mate;
+    const mateIn = (n === 1 ? 'mate in one' : `a forced mate in ${n}`) + (m.best && !m.playedWasBest ? ` (${m.best.san})` : '');
+    if (after.kind === 'mate' && after.mate > n) return `There was ${mateIn}; after this move it takes ${after.mate}.`;
+    if (after.kind !== 'mate' && after.kind !== 'mateGiven') return `There was ${mateIn}. This lets it slip, although the game is still won.`;
+  }
   const pawnsLost = Math.round(m.v2.pawnsLost);
   // In a position that was already won or lost the winning chance hardly moves, so say what was given away.
   const decided = m.chanceBefore >= 85 ? 'already won' : m.chanceBefore <= 15 ? 'already lost' : null;
