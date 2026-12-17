@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { analyseGame, isComplete, secondPassPositions, type StoredAnalysis } from '../../src/core/review/analysis';
-import { beingMated, buildReport } from '../../src/core/review/report';
+import { beingMated, buildReport, decidedMoves } from '../../src/core/review/report';
 import { nodeStockfish } from '../helpers/nodeEngine';
 
 const engine = nodeStockfish();
@@ -74,5 +74,12 @@ describe('phase accuracy leaves out moves made while being mated', () => {
     expect(beingMated(m('white', -3))).toBe(true);
     expect(beingMated(m('black', -3))).toBe(false);
     expect(beingMated(m('black', 2))).toBe(true);
+  });
+});
+
+describe('a decided game counts for both players', () => {
+  it('counts a game as decided only from a forced mate that is never missed again', () => {
+    const at = (kind: 'cp' | 'mate') => ({ scoreBefore: kind === 'cp' ? { kind, cp: 300 } : { kind, mate: 2 } }) as never;
+    expect(decidedMoves([at('cp'), at('mate'), at('cp'), at('mate'), at('mate')])).toEqual([false, false, false, true, true]);
   });
 });
