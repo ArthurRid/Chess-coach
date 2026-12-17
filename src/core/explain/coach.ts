@@ -3,20 +3,21 @@
  * a move-by-move walkthrough: a class ("Bb4 is a blunder") and one or two short
  * sentences. Classes are only ones we can compute honestly:
  * - book: still in a named opening (Lichess chess-openings) and not judged;
- * - inaccuracy / mistake / blunder: Lichess's exact judgement;
+ * - inaccuracy / mistake / blunder / excellent / good: the coach classes
+ *   (docs/ACCURACY_V2.md), from the expected points lost at the player's level;
  * - missed: our own missed-chance rule;
- * - best: the engine's top choice;
- * - good: everything else (lost less than Lichess's inaccuracy threshold).
+ * - best: the engine's top choice (or as good as it).
  */
 import type { MoveReview } from '../review/report';
 import { explainMove, type Explanation, type Names } from './explain';
 import { moveFeatures, NAME, type PieceType } from './facts';
 
-export type MoveClass = 'book' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'missed' | 'blunder';
+export type MoveClass = 'book' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'missed' | 'blunder';
 
 export const CLASS_WORD: Record<MoveClass, string> = {
   book: 'Book',
   best: 'Best',
+  excellent: 'Excellent',
   good: 'Good',
   inaccuracy: 'Inaccuracy',
   mistake: 'Mistake',
@@ -30,7 +31,8 @@ export function classOf(m: MoveReview, bookPlies: number): MoveClass {
   if (m.judgement === 'Inaccuracy') return 'inaccuracy';
   if (m.ply <= bookPlies) return 'book';
   if (m.missedChance) return 'missed';
-  if (m.playedWasBest) return 'best';
+  if (m.playedWasBest || m.quality === 'best' || m.quality === 'forced') return 'best';
+  if (m.quality === 'excellent') return 'excellent';
   return 'good';
 }
 
@@ -122,7 +124,13 @@ function whatItDoes(fen: string, uci: string): string | null {
 }
 
 function chanceLine(m: MoveReview, names: Names): string {
-  return `${cap(names.moverPossessive)} winning chance went from ${Math.round(m.winBefore)}% to ${Math.round(m.winAfter)}%.`;
+  const pawnsLost = Math.round(m.v2.pawnsLost);
+  // In a position that was already won or lost the winning chance hardly moves, so say what was given away.
+  const decided = m.chanceBefore >= 85 ? 'already won' : m.chanceBefore <= 15 ? 'already lost' : null;
+  if (decided && m.v2.objective > m.v2.practical && pawnsLost >= 1) {
+    return `The game was ${decided}, but this gave away about ${pawnsLost} pawn${pawnsLost === 1 ? '' : 's'} of value.`;
+  }
+  return `${cap(names.moverPossessive)} winning chance went from ${Math.round(m.chanceBefore)}% to ${Math.round(m.chanceAfter)}%.`;
 }
 
 /** The lines a card about `m` can quote: the opponent's reply line, then the best line. */
@@ -145,6 +153,11 @@ function coachCardText(m: MoveReview, cls: MoveClass, names: Names, card: Explan
       return { title: `${m.san} is a book move`, text: 'A known opening move.' };
     case 'best':
       return { title: `${m.san} is the best move`, text: whatItDoes(m.fenBefore, m.uci) ?? 'The engine’s top choice here.' };
+    case 'excellent':
+      return {
+        title: `${m.san} is an excellent move`,
+        text: best ? `Almost as strong as the best move, ${best.san}.` : 'Almost as strong as the best move.',
+      };
     case 'good':
       return {
         title: `${m.san} is a good move`,

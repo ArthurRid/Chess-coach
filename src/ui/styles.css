@@ -17,6 +17,7 @@
   --missed: #d88ad0;
   --draw: #8c8578;
   --book: #b89a6a;
+  --excellent: #6dbb86;
   --good: #8fb08a;
   --serif: 'Newsreader', 'New York', ui-serif, Georgia, serif;
   --sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -414,3 +415,4 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
   .rec-body { padding-top: 14px; }
   .rec-panel .rec-last { font-size: 38px; }
 }
+

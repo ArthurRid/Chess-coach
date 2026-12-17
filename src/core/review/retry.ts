@@ -1,18 +1,19 @@
 /**
  * Judging a move the player tries in Retry, with exactly the same rule as the
  * review: the engine scores the position after the tried move (same search as
- * the review), and Lichess's judgement compares it with the score before.
+ * the review), and the coach classes (docs/ACCURACY_V2.md) compare it with the
+ * score before, at the same player level as the review.
  * Any legal move can be tried, including promotions to any piece.
  */
 import { Chess } from 'chess.js';
 import type { Engine } from '../../engine/types';
-import { judgeMove, type Judgement } from '../lichess/advice';
-import { pov, whiteScoreFromEngine, type WhiteScore } from '../lichess/score';
-import { winPercentFromScore } from '../lichess/winPercent';
+import { DEFAULT_V2, expectedPoints, judgeMoveV2, pawns } from '../accuracy2';
+import type { Judgement } from '../lichess/advice';
+import { whiteScoreFromEngine, type WhiteScore } from '../lichess/score';
 import { DEFAULT_SETTINGS, terminalEval } from './analysis';
 import type { MoveReview } from './report';
 
-export type TryClass = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+export type TryClass = 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
 
 export interface TryVerdict {
   uci: string;
@@ -21,10 +22,10 @@ export interface TryVerdict {
   scoreAfter: WhiteScore;
   cls: TryClass;
   judgement: Judgement | null;
-  /** The mover's winning chance (0..100) before the move, after the tried move, and after the game move. */
-  winBefore: number;
-  winAfter: number;
-  winPlayed: number;
+  /** The mover's winning chance (0..100, expected score at the player's level) before the move, after the tried move, and after the game move. */
+  chanceBefore: number;
+  chanceAfter: number;
+  chancePlayed: number;
   /** The tried move is the move played in the game. */
   isPlayed: boolean;
 }
@@ -43,9 +44,14 @@ export function playTry(move: MoveReview, uci: string): { san: string; fenAfter:
 /** The verdict for a tried move, once the score of the position after it is known. Pure. */
 export function classifyTry(move: MoveReview, uci: string, san: string, fenAfter: string, scoreAfter: WhiteScore): TryVerdict {
   const isBest = move.best?.uci === uci;
-  const advice = judgeMove({ ply: move.ply - 1, eval: move.scoreBefore }, { ply: move.ply, eval: scoreAfter }, isBest);
-  const judgement = advice?.judgement ?? null;
-  const cls: TryClass = judgement ? (judgement.toLowerCase() as TryClass) : isBest ? 'best' : 'good';
+  const rating = move.rating ?? DEFAULT_V2.rating;
+  const v2 = judgeMoveV2(
+    { ply: move.ply, color: move.color, fenBefore: move.fenBefore, scoreBefore: move.scoreBefore, scoreAfter, playedWasBest: isBest },
+    { ...DEFAULT_V2, rating },
+  );
+  const cls: TryClass = v2.cls === 'forced' ? 'best' : v2.cls;
+  const judgement: Judgement | null = cls === 'inaccuracy' ? 'Inaccuracy' : cls === 'mistake' ? 'Mistake' : cls === 'blunder' ? 'Blunder' : null;
+  const chance = (score: WhiteScore) => 100 * expectedPoints(move.color === 'white' ? pawns(score) : -pawns(score), rating);
   return {
     uci,
     san,
@@ -53,9 +59,9 @@ export function classifyTry(move: MoveReview, uci: string, san: string, fenAfter
     scoreAfter,
     cls,
     judgement,
-    winBefore: move.winBefore,
-    winAfter: winPercentFromScore(pov(scoreAfter, move.color)),
-    winPlayed: move.winAfter,
+    chanceBefore: chance(move.scoreBefore),
+    chanceAfter: chance(scoreAfter),
+    chancePlayed: chance(move.scoreAfter),
     isPlayed: uci === move.uci,
   };
 }

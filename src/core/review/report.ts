@@ -1,6 +1,7 @@
 /**
- * Turns engine scores into the post-game report: Lichess-exact judgements and
- * accuracy, plus best moves, alternatives, missed chances and turning points.
+ * Turns engine scores into the post-game report: coach accuracy and move classes
+ * (docs/ACCURACY_V2.md), the Lichess-exact judgements and accuracy kept alongside
+ * for reference, plus best moves, alternatives, missed chances and turning points.
  * Pure functions, no browser APIs.
  */
 import { Chess } from 'chess.js';
@@ -10,6 +11,7 @@ import { boardFromFen, divide, phaseOf, type Division, type GamePhase } from '..
 import { pov, type Color, type WhiteScore } from '../lichess/score';
 import { winPercentFromScore } from '../lichess/winPercent';
 import type { StoredAnalysis } from './analysis';
+import { DEFAULT_V2, expectedPoints, gameAccuracyV2, judgeMoveV2, pawns, type V2Class, type V2Move } from '../accuracy2';
 
 export interface LineReview {
   uci: string;
@@ -29,11 +31,25 @@ export interface MoveReview {
   fenAfter: string;
   scoreBefore: WhiteScore;
   scoreAfter: WhiteScore;
-  /** Mover's winning chance (0..100) before and after the move. */
+  /** Mover's winning chance (0..100) before and after the move, on Lichess's curve. */
   winBefore: number;
   winAfter: number;
+  /** Mover's expected score (0..100) at the player's level before and after the move. */
+  chanceBefore: number;
+  chanceAfter: number;
+  /** Player level (Lichess-scale rating) the coach numbers use. */
+  rating: number;
+  /** Coach accuracy of this move (0..100). */
   accuracy: number;
+  /** Coach class of the move (Best, Excellent, Good, Inaccuracy, Mistake, Blunder, forced). */
+  quality: V2Class;
+  /** The coach measurement behind `quality`. */
+  v2: V2Move;
+  /** Inaccuracy / Mistake / Blunder by the coach classes (null for better moves). */
   judgement: Judgement | null;
+  /** Lichess's exact judgement and move accuracy, kept for reference. */
+  lichessJudgement: Judgement | null;
+  lichessAccuracy: number;
   mateSequence?: MateSequence;
   playedWasBest: boolean;
   /** Engine's best move in the position before this move. */
@@ -55,9 +71,18 @@ export interface GameReport {
   moves: MoveReview[];
   /** White's winning chance (0..100) for every position, starting position first. */
   whiteWin: number[];
+  /** Coach accuracy per player. */
   accuracy: { white: number | null; black: number | null };
+  /** Coach accuracy per player and game phase. */
   phaseAccuracy: ReturnType<typeof phaseAccuracies>;
+  /** Lichess's exact numbers, kept for reference and parity tests. */
+  lichessAccuracy: { white: number | null; black: number | null };
+  lichessPhaseAccuracy: ReturnType<typeof phaseAccuracies>;
+  lichessCounts: Record<Color, JudgementCounts>;
+  /** Player level (Lichess-scale rating) the coach numbers were computed for. */
+  rating: number;
   division: Division;
+  /** Coach inaccuracies, mistakes and blunders per player. */
   counts: Record<Color, JudgementCounts>;
   /** Plies of the biggest swings in the game. */
   turningPoints: number[];
@@ -84,7 +109,16 @@ export function uciToSanLine(fen: string, uciMoves: ReadonlyArray<string>): stri
 
 const emptyCounts = (): JudgementCounts => ({ Inaccuracy: 0, Mistake: 0, Blunder: 0 });
 
-export function buildReport(analysis: StoredAnalysis): GameReport {
+export interface ReportOptions {
+  /** Player level on the Lichess rating scale; scores moves with that level's expected points. */
+  rating?: number;
+}
+
+const JUDGEMENT_OF: Partial<Record<V2Class, Judgement>> = { inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' };
+
+export function buildReport(analysis: StoredAnalysis, options: ReportOptions = {}): GameReport {
+  const rating = options.rating ?? DEFAULT_V2.rating;
+  const settings = { ...DEFAULT_V2, rating };
   const positions = analysis.positions;
   if (positions.some((p) => p === null)) throw new Error('The analysis is not finished yet.');
   const evals = positions.map((p) => p!.score);
@@ -93,6 +127,7 @@ export function buildReport(analysis: StoredAnalysis): GameReport {
   const boards = [boardFromFen(chess.fen())];
   const moves: MoveReview[] = [];
   const counts = { white: emptyCounts(), black: emptyCounts() };
+  const lichessCounts = { white: emptyCounts(), black: emptyCounts() };
 
   analysis.moves.forEach((san, index) => {
     const ply = index + 1;
@@ -118,7 +153,11 @@ export function buildReport(analysis: StoredAnalysis): GameReport {
     const best = alternatives[0] ?? null;
     const playedWasBest = best?.uci === uci;
     const advice = judgeMove({ ply: index, eval: before.score }, { ply, eval: after.score }, playedWasBest);
-    if (advice) counts[color][advice.judgement]++;
+    if (advice) lichessCounts[color][advice.judgement]++;
+    const v2 = judgeMoveV2({ ply, color, fenBefore, scoreBefore: before.score, scoreAfter: after.score, playedWasBest }, settings);
+    const judgement = JUDGEMENT_OF[v2.cls] ?? null;
+    if (judgement) counts[color][judgement]++;
+    const side = (score: WhiteScore) => (color === 'white' ? pawns(score) : -pawns(score));
 
     const winBefore = winPercentFromScore(pov(before.score, color));
     const winAfter = winPercentFromScore(pov(after.score, color));
@@ -134,8 +173,15 @@ export function buildReport(analysis: StoredAnalysis): GameReport {
       scoreAfter: after.score,
       winBefore,
       winAfter,
-      accuracy: moveAccuracy(winBefore, winAfter),
-      judgement: advice?.judgement ?? null,
+      rating,
+      chanceBefore: 100 * expectedPoints(side(before.score), rating),
+      chanceAfter: 100 * expectedPoints(side(after.score), rating),
+      accuracy: v2.accuracy,
+      quality: v2.cls,
+      v2,
+      judgement,
+      lichessJudgement: advice?.judgement ?? null,
+      lichessAccuracy: moveAccuracy(winBefore, winAfter),
       mateSequence: advice?.mateSequence,
       playedWasBest,
       best,
@@ -156,7 +202,7 @@ export function buildReport(analysis: StoredAnalysis): GameReport {
     const previous = moves[i - 1];
     const m = moves[i];
     const opponentErred = previous.judgement === 'Mistake' || previous.judgement === 'Blunder';
-    if (opponentErred && !m.playedWasBest && m.winBefore - m.winAfter >= MISSED_CHANCE_MIN_DROP) {
+    if (opponentErred && !m.playedWasBest && m.chanceBefore - m.chanceAfter >= MISSED_CHANCE_MIN_DROP) {
       m.missedChance = true;
       missedChances.push(m.ply);
     }
@@ -172,11 +218,28 @@ export function buildReport(analysis: StoredAnalysis): GameReport {
     .map((s) => s.ply)
     .sort((a, b) => a - b);
 
+  const coachAccuracy = (filter: (m: MoveReview) => boolean) => ({
+    white: gameAccuracyV2(moves.filter((m) => m.color === 'white' && filter(m)).map((m) => m.v2), settings.p),
+    black: gameAccuracyV2(moves.filter((m) => m.color === 'black' && filter(m)).map((m) => m.v2), settings.p),
+  });
+  const phaseAccuracy: GameReport['phaseAccuracy'] = { white: {}, black: {} };
+  if (division.middle !== null) {
+    for (const phase of ['opening', 'middlegame', 'endgame'] as const) {
+      const a = coachAccuracy((m) => m.phase === phase);
+      if (a.white !== null) phaseAccuracy.white[phase] = a.white;
+      if (a.black !== null) phaseAccuracy.black[phase] = a.black;
+    }
+  }
+
   return {
     moves,
     whiteWin,
-    accuracy: gameAccuracy(evals),
-    phaseAccuracy: phaseAccuracies(evals, division),
+    accuracy: coachAccuracy(() => true),
+    phaseAccuracy,
+    lichessAccuracy: gameAccuracy(evals),
+    lichessPhaseAccuracy: phaseAccuracies(evals, division),
+    lichessCounts,
+    rating,
     division,
     counts,
     turningPoints: swings,

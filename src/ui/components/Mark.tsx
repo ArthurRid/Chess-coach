@@ -1,12 +1,13 @@
 import type { JSX } from 'preact';
 import type { Judgement } from '../../core/lichess/advice';
 
-export type MarkKind = 'book' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'missed';
+export type MarkKind = 'book' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'missed';
 
 export const MARK_COLOR: Record<MarkKind, string> = {
   book: 'var(--book)',
   good: 'var(--good)',
   best: 'var(--best)',
+  excellent: 'var(--excellent)',
   inaccuracy: 'var(--inaccuracy)',
   mistake: 'var(--mistake)',
   blunder: 'var(--blunder)',
@@ -17,6 +18,7 @@ export const MARK_WORD: Record<MarkKind, string> = {
   book: 'Book move',
   good: 'Good move',
   best: 'Best move',
+  excellent: 'Excellent move',
   inaccuracy: 'Inaccuracy',
   mistake: 'Mistake',
   blunder: 'Blunder',
@@ -27,6 +29,7 @@ const GLYPH: Partial<Record<MarkKind, string>> = { inaccuracy: '?!', mistake: '?
 
 const ICON: Partial<Record<MarkKind, JSX.Element>> = {
   best: <path d="M6 12.5l4 4L18 8" />,
+  excellent: <path d="M6.5 12.5l3.8 3.8L17.5 8.5" />,
   good: <path d="M7 12.5l3.5 3.5L17 9" />,
   book: <path d="M4 5.5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5.5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z" />,
 };

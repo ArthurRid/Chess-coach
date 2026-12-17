@@ -54,3 +54,11 @@ about 4.8 points, against 8.2 for the Lichess accuracy (7.0 after a fair linear 
   0.9. The curves above +15 are extrapolated. Over-the-board games may convert differently.
 - The curves come from Lichess's own stored evaluations; the app uses Stockfish 19 at 1M nodes.
 - Group tests on random and engine play use 32, 32 and 16 player-games.
+
+## In the app: one fixed scale
+
+The app scores every game at one fixed level (rating 1500 on the Lichess scale, `DEFAULT_V2`). Nobody is asked
+for their rating. Measured on the 320 Chess.com player-games: scoring at levels from 900 to 2300 changes game
+accuracy by 0.25 points on average (at most 3.5), and scoring at each player's real rating matched Chess.com no
+better (mean gap 4.9 points either way). A fixed scale also keeps the progress chart comparable over time.
+`buildReport` still accepts a `rating` option for tests and research.
