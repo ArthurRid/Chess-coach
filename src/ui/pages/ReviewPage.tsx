@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
 import { ChessBoard } from '../../board/ChessBoard';
 import { legalDests } from '../../board/legal';
@@ -23,6 +23,7 @@ import { Mark, type MarkKind } from '../components/Mark';
 import { NavBar } from '../components/NavBar';
 import { safeFilename, shareOrDownload } from '../files';
 import { getStore } from '../store';
+import { nearestToCentre, useSwipe } from '../components/swipe';
 import { savedReview, OUTCOME_WORD, opponentOf, outcomeOf, versus } from '../summaries';
 import { keepScreenAwake } from '../wakeLock';
 
@@ -255,8 +256,14 @@ function Coach(props: {
 }) {
   const lines = props.card.lines ?? [];
   const parts = props.onTapMove ? splitMoves(props.card.text, lines) : [{ text: props.card.text }];
+  const box = useRef<HTMLDivElement>(null);
+  // A new move starts at the top of its text, even if the previous one was scrolled.
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = 0;
+  }, [props.card.title, props.card.text]);
   return (
-    <div class="coach">
+    // Fixed height, so the board below never jumps when the text gets longer or shorter.
+    <div class="coach fixed" ref={box}>
       <div class="ch">
         {props.kind && <Mark kind={props.kind} size={24} />}
         <b>{props.card.title}</b>
@@ -502,6 +509,14 @@ function MoveScreen(props: {
     [],
   );
   const [orientation, setOrientation] = useState<'white' | 'black'>(game.myColor === 'black' ? 'black' : 'white');
+  const swipe = useSwipe(
+    (dir) => {
+      const to = dir === 'next' ? ply + 1 : ply - 1;
+      if (to >= 1 && to <= report.moves.length) props.onPly(to);
+    },
+    // While trying a move in Retry, finger movements on the board move pieces instead.
+    !(mode === 'retry' && !tried),
+  );
   useEffect(() => {
     setMode('move');
     setTried(null);
@@ -715,12 +730,17 @@ function MoveScreen(props: {
           )}
         </Coach>
       </div>
-      <ChessBoard
-        key={mode + (tried ? 't' : '') + (promoting ? 'p' : '') + (preview ? 'v' : '')}
-        state={state}
-        onMove={mode === 'retry' && !tried ? (f, t) => tryMove(f, t) : undefined}
-        marker={marker && kind ? { square: marker, node: <Mark kind={kind} size={28} /> } : undefined}
-      />
+      <div
+        class="swipe-area"
+        {...swipe}
+      >
+        <ChessBoard
+          key={mode + (tried ? 't' : '') + (promoting ? 'p' : '') + (preview ? 'v' : '')}
+          state={state}
+          onMove={mode === 'retry' && !tried ? (f, t) => tryMove(f, t) : undefined}
+          marker={marker && kind ? { square: marker, node: <Mark kind={kind} size={28} /> } : undefined}
+        />
+      </div>
       <MoveStrip report={report} classes={props.classes} ply={ply} onPly={props.onPly} />
       {promoting && (
         <PromotionSheet onChoose={(p) => tryMove(promoting.from, promoting.to, p)} onCancel={() => setPromoting(null)} />
@@ -749,24 +769,123 @@ function MoveScreen(props: {
   );
 }
 
-/** All moves on one line with their symbols; the current one is kept in view. */
+/**
+ * All moves on one line with their symbols. Scrubbing the strip with a finger works like a video
+ * timeline: while it moves (finger down or gliding after release), the move nearest the middle is
+ * shown on the board at once. When it comes to rest, CSS scroll snapping centres that move. Next,
+ * Back and tapping a move scroll the strip to the move instead (and are not mistaken for scrubbing).
+ */
 function MoveStrip(props: { report: GameReport; classes: MoveClass[]; ply: number; onPly: (p: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  /** True while a finger is on the strip or the strip glides after a finger scroll. */
+  const scrubbing = useRef(false);
+  const touching = useRef(false);
+  /** The ply the strip itself picked last, so that ply is not scrolled to again. */
+  const picked = useRef(props.ply);
+  const frame = useRef(0);
+  const rest = useRef<number | undefined>(undefined);
+  const onPly = useRef(props.onPly);
+  onPly.current = props.onPly;
+  const current = useRef(props.ply);
+  current.current = props.ply;
+  /** Centre of every move button in scroll coordinates, measured once per layout. */
+  const centres = useRef<{ x: number[]; plies: number[] } | null>(null);
+  const measure = () => {
+    const buttons = [...(ref.current?.querySelectorAll<HTMLElement>('button[data-ply]') ?? [])];
+    centres.current = { x: buttons.map((b) => b.offsetLeft + b.offsetWidth / 2), plies: buttons.map((b) => Number(b.dataset.ply)) };
+  };
   useEffect(() => {
-    const el = ref.current?.querySelector('.cur') as HTMLElement | null;
-    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth / 2 + el.offsetWidth / 2;
+    measure();
+    const onResize = () => measure();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      cancelAnimationFrame(frame.current);
+      window.clearTimeout(rest.current);
+    };
+  }, [props.report]);
+
+  // Next, Back, a tap or a board swipe: bring the move to the middle (not when the strip picked it).
+  useLayoutEffect(() => {
+    if (props.ply === picked.current && scrubbing.current) return;
+    picked.current = props.ply;
+    const strip = ref.current;
+    const el = strip?.querySelector('.cur') as HTMLElement | null;
+    if (strip && el) strip.scrollLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
   }, [props.ply]);
+
+  /** Shows the move nearest the middle; at most once per screen frame. */
+  function follow() {
+    const strip = ref.current;
+    if (!strip) return;
+    if (!centres.current) measure();
+    const c = centres.current!;
+    const i = nearestToCentre(c.x, strip.scrollLeft + strip.clientWidth / 2);
+    if (i < 0) return;
+    const ply = c.plies[i];
+    if (ply !== current.current) {
+      picked.current = ply;
+      onPly.current(ply);
+    }
+  }
+  function onScroll() {
+    if (!scrubbing.current) return;
+    if (!frame.current)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        follow();
+      });
+    // The glide after release has ended once no scroll event came for a moment.
+    window.clearTimeout(rest.current);
+    if (!touching.current) rest.current = window.setTimeout(stop, 150);
+  }
+  function stop() {
+    follow();
+    scrubbing.current = false;
+    // Settle the chosen move exactly in the middle, in case the snap stopped a little short.
+    const strip = ref.current;
+    const el = strip?.querySelector('.cur') as HTMLElement | null;
+    if (!strip || !el) return;
+    const target = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
+    if (Math.abs(strip.scrollLeft - target) > 1) strip.scrollTo({ left: target, behavior: 'smooth' });
+  }
+
   const n = props.report.moves.length;
   return (
     <div class="mstrip-wrap">
       <button class="icon-btn" disabled={props.ply <= 1} onClick={() => props.onPly(props.ply - 1)} aria-label="Previous move">
         <Icon name="back" size={20} />
       </button>
-      <div class="mstrip" ref={ref}>
+      <div
+        class="mstrip"
+        ref={ref}
+        onScroll={onScroll}
+        onTouchStart={() => {
+          touching.current = true;
+          scrubbing.current = true;
+          window.clearTimeout(rest.current);
+        }}
+        onTouchEnd={() => {
+          touching.current = false;
+          window.clearTimeout(rest.current);
+          rest.current = window.setTimeout(stop, 150);
+        }}
+        onTouchCancel={() => {
+          touching.current = false;
+          rest.current = window.setTimeout(stop, 150);
+        }}
+      >
         {props.report.moves.map((m, i) => (
           <span key={m.ply}>
             {m.color === 'white' && <i>{m.moveNumber}.</i>}
-            <button class={m.ply === props.ply ? 'cur' : ''} onClick={() => props.onPly(m.ply)}>
+            <button
+              data-ply={m.ply}
+              class={m.ply === props.ply ? 'cur' : ''}
+              onClick={() => {
+                scrubbing.current = false;
+                props.onPly(m.ply);
+              }}
+            >
               {props.classes[i] !== 'good' && <Mark kind={props.classes[i]} size={16} />}
               {m.san}
             </button>

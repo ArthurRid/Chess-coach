@@ -94,6 +94,13 @@ export function MorePage() {
           </span>
           {chev}
         </a>
+        <a class="row" href="#/label">
+          <span class="main">
+            <div class="t">Label a game video</div>
+            <div class="s">Confirm the moves in a filmed game, to test and train the camera</div>
+          </span>
+          {chev}
+        </a>
         <a class="row" href="#/benchmark">
           <span class="main">
             <div class="t">Engine speed test</div>

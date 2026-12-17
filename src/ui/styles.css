@@ -277,6 +277,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 
 /* Move-by-move review (coach card, eval bar, move strip) */
 .coach { background: #1f1c18; border-radius: 14px; padding: 13px 15px 14px; margin-bottom: 12px; }
+/* Move-by-move card: always the height of a title plus four lines of text, so the board
+   below never jumps while stepping or scrubbing. Longer text scrolls inside the card. */
+.coach.fixed { height: 167px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .coach .ch { display: flex; align-items: center; gap: 9px; }
 .coach .ch b { font-size: 17px; font-weight: 800; line-height: 1.25; }
 .coach .ch .chip { width: auto; padding: 4px 8px; }
@@ -303,6 +306,12 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .mstrip-wrap { display: flex; align-items: center; border-bottom: 0.5px solid var(--line); }
 .mstrip-wrap .icon-btn { color: var(--text-3); min-width: 36px; }
 .mstrip { flex: 1; display: flex; align-items: center; overflow-x: auto; white-space: nowrap; padding: 10px 0; scrollbar-width: none; font-size: 15px; }
+/* Room at both ends so the first and last moves can sit in the middle too. */
+.mstrip::before, .mstrip::after { content: ''; flex: 0 0 45%; }
+/* When a scrub comes to rest, the nearest move settles in the middle. */
+.mstrip { position: relative; scroll-snap-type: x mandatory; }
+.mstrip button { scroll-snap-align: center; }
+.swipe-area { touch-action: pan-y; }
 .mstrip::-webkit-scrollbar { display: none; }
 .mstrip > span { display: inline-flex; align-items: center; }
 .mstrip i { font-style: normal; color: var(--text-3); margin: 0 2px 0 8px; }
@@ -371,6 +380,13 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .rec-dot.w { fill: #f2ece0; stroke: #15130f; }
 .rec-dot.b { fill: #15130f; stroke: #f2ece0; stroke-opacity: 0.85; }
 .rec-unclear { fill: none; stroke: var(--blunder); }
+.rec-wrong-sq { fill: var(--blunder); fill-opacity: 0.45; }
+.rec-checks { list-style: none; margin: 4px 0 12px; padding: 0; font-size: 15px; line-height: 1.35; }
+.rec-checks li { display: flex; gap: 8px; padding: 5px 0; border-bottom: 0.5px solid var(--line, #2e2b25); }
+.rec-checks li span { width: 16px; flex: none; font-weight: 700; }
+.rec-checks li.ok span { color: var(--best, #3cc47f); }
+.rec-checks li.bad { color: var(--text); }
+.rec-checks li.bad span { color: var(--blunder); }
 .glass-dark { background: rgba(21, 19, 15, 0.72); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: var(--text); }
 .rec-signal { position: absolute; left: calc(14px + env(safe-area-inset-left)); bottom: calc(14px + var(--safe-bottom)); display: flex; align-items: center; gap: 9px;
   padding: 8px 14px 8px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; }
@@ -449,3 +465,12 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .play-bot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 0.5px solid var(--line); color: var(--text); text-decoration: none; }
 .play-bot-row > span { display: flex; flex-direction: column; gap: 2px; }
 .play-bot-row svg { color: var(--brass); }
+/* ---- Label a game video ---- */
+.label-pic { position: relative; margin: 12px 0; background: #000; border-radius: 6px; overflow: hidden; }
+.label-pic img, .label-pic video { display: block; width: 100%; height: auto; }
+.label-pic svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.label-a1 { fill: #f26b55; font-weight: 700; paint-order: stroke; stroke: #15130f; stroke-width: 3px; }
+.label-board { max-width: 360px; margin: 8px auto 12px; }
+.label-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.label-q { font-size: 17px; margin: 10px 0 4px; }
+.label-pgn { font-size: 14px; line-height: 1.5; }
