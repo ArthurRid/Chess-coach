@@ -11,6 +11,7 @@ import { BenchmarkPage } from './pages/BenchmarkPage';
 import { AboutPage } from './pages/AboutPage';
 import { CameraPage } from './pages/CameraPage';
 import { RecordCameraPage } from './pages/RecordCameraPage';
+import { BotPickerPage } from './pages/BotPickerPage';
 
 function pageFor(route: string) {
   const [, section, id, extra] = route.split('/');
@@ -19,6 +20,8 @@ function pageFor(route: string) {
       return <GamesPage />;
     case 'new':
       return <NewGamePage />;
+    case 'bots':
+      return <BotPickerPage />;
     case 'game':
       return id ? <GamePage key={id} id={id} /> : <GamesPage />;
     case 'review':

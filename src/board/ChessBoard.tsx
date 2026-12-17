@@ -70,8 +70,19 @@ export function ChessBoard(props: BoardProps) {
 
   useEffect(() => {
     if (!el.current) return;
-    api.current = Chessground(el.current, toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true));
-    return () => api.current?.destroy();
+    const board = el.current;
+    api.current = Chessground(board, toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true));
+    // Chessground remembers where the board is on screen and only re-measures on resize or scroll. When
+    // something above the board appears or disappears (a notice, the bot's hello), that memory is wrong and
+    // taps land on the wrong square, so measure again at the start of every touch.
+    const remeasure = () => api.current?.state.dom.bounds.clear();
+    board.addEventListener('touchstart', remeasure, { capture: true, passive: true });
+    board.addEventListener('mousedown', remeasure, { capture: true });
+    return () => {
+      board.removeEventListener('touchstart', remeasure, { capture: true });
+      board.removeEventListener('mousedown', remeasure, { capture: true });
+      api.current?.destroy();
+    };
   }, []);
 
   useEffect(() => {

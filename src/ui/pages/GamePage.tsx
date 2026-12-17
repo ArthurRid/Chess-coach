@@ -15,6 +15,9 @@ import { createEngine } from '../../engine';
 import { BackgroundAnalyser } from '../../core/review/background';
 import { dayLabel, savedReview, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
 import { isComplete, type StoredAnalysis } from '../../core/review/analysis';
+import { botById } from '../../bots/profiles';
+import { getBotPlayer } from '../../bots/player';
+import { botPortrait } from '../../bots/portraits';
 
 type SaveState = 'saved' | 'saving' | 'failed';
 
@@ -91,6 +94,48 @@ export function GamePage(props: { id: string }) {
     analyser.current.update(game.moves, game.finished);
   }, [movesKey]);
 
+  // Bot games: when it is the bot's turn, it chooses a move, "thinks" for a natural moment, then plays.
+  const [botThinking, setBotThinking] = useState(false);
+  const [botError, setBotError] = useState('');
+  const [botRetry, setBotRetry] = useState(0);
+  const gameRef = useRef(game);
+  gameRef.current = game;
+  const persistRef = useRef<(next: SavedGame) => Promise<void>>(async () => undefined);
+  const botTurn = !!game?.bot && !game.finished && game.myColor !== null && (game.moves.length % 2 === 0 ? 'white' : 'black') !== game.myColor;
+  useEffect(() => {
+    if (!game || !botTurn) return;
+    let cancelled = false;
+    const at = game.moves.length;
+    setBotThinking(true);
+    setBotError('');
+    void (async () => {
+      try {
+        const started = performance.now();
+        const bot = await getBotPlayer(game.bot!.id);
+        const move = await bot.chooseMove({ moves: game.moves });
+        const wait = move.thinkMs - (performance.now() - started);
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        const now = gameRef.current;
+        // Only play if nothing changed meanwhile (an undo, leaving the screen).
+        if (cancelled || !now || now.finished || now.moves.length !== at) return;
+        const board = replay(now);
+        const played = board.move(move.san);
+        const next: SavedGame = { ...now, moves: [...now.moves, played.san] };
+        const end = automaticEnding(board);
+        if (end) Object.assign(next, { finished: true, result: end.result, termination: end.termination });
+        await persistRef.current(next);
+      } catch (e) {
+        if (!cancelled) setBotError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!cancelled) setBotThinking(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      setBotThinking(false);
+    };
+  }, [movesKey, botTurn, botRetry]);
+
   if (game === undefined) return <div class="screen" />;
   if (game === null)
     return (
@@ -102,6 +147,7 @@ export function GamePage(props: { id: string }) {
       </div>
     );
 
+  persistRef.current = persist;
   async function persist(next: SavedGame) {
     setGame(next);
     setSaveState('saving');
@@ -115,6 +161,7 @@ export function GamePage(props: { id: string }) {
   }
 
   function play(from: Square, to: Square, promo?: string) {
+    if (botTurn) return;
     const board = replay(game!);
     const candidate = board.moves({ verbose: true }).find((m) => m.from === from && m.to === to);
     if (!candidate) return;
@@ -133,7 +180,14 @@ export function GamePage(props: { id: string }) {
   function undo() {
     if (game!.moves.length === 0) return;
     setViewPly(null);
-    void persist({ ...game!, moves: game!.moves.slice(0, -1), finished: false, result: '*', termination: undefined });
+    // Against a bot, take back the bot's reply too, so it is your move again.
+    let back = 1;
+    if (game!.bot && game!.myColor) {
+      const lastWasMine = (game!.moves.length % 2 === 1 ? 'white' : 'black') === game!.myColor;
+      if (!lastWasMine && game!.moves.length >= 2) back = 2;
+      if (!lastWasMine && game!.moves.length < 2) return;
+    }
+    void persist({ ...game!, moves: game!.moves.slice(0, -back), finished: false, result: '*', termination: undefined });
   }
 
   function finish(result: GameResult, termination: string) {
@@ -157,7 +211,7 @@ export function GamePage(props: { id: string }) {
   const shownPly = viewPly ?? total;
   const viewing = viewPly !== null && viewPly < total;
   const shown = viewing ? replay({ moves: game.moves.slice(0, shownPly) }) : chess;
-  const state = boardStateFor(shown, orientation, !viewing && !game.finished);
+  const state = boardStateFor(shown, orientation, !viewing && !game.finished && !botTurn);
   const go = (ply: number) => setViewPly(ply >= total ? null : Math.max(0, ply));
 
   const saveText =
@@ -259,6 +313,7 @@ export function GamePage(props: { id: string }) {
   const top = orientation === 'white' ? 'black' : 'white';
   const bottom = orientation;
   const nameOf = (c: 'white' | 'black') => (game.myColor === c ? 'You' : c === 'white' ? game.white : game.black);
+  const botProfile = game.bot ? botById(game.bot.id) : undefined;
   const playerRow = (c: 'white' | 'black') => (
     <div class="player">
       <span class={`pdot ${c}`} />
@@ -281,7 +336,7 @@ export function GamePage(props: { id: string }) {
         title={versus(game)}
         subtitle={
           <>
-            {total === 0 ? 'Ready' : `Move ${Math.floor(total / 2) + 1}`} · {saveText}
+            {botThinking ? `${game.bot!.name} is thinking…` : total === 0 ? 'Ready' : `Move ${Math.floor(total / 2) + 1}`} · {saveText}
           </>
         }
         right={
@@ -291,6 +346,20 @@ export function GamePage(props: { id: string }) {
         }
       />
       {failedBanner}
+      {botProfile && total < 2 && (
+        <div class="bot-hello">
+          <div class="bot-portrait" dangerouslySetInnerHTML={{ __html: botPortrait(botProfile.id) }} />
+          <div class="bubble">{botProfile.hello}</div>
+        </div>
+      )}
+      {botError && (
+        <p class="notice warn pad">
+          {game.bot!.name} couldn't choose a move ({botError}).{' '}
+          <button class="text-btn" onClick={() => setBotRetry(botRetry + 1)}>
+            Try again
+          </button>
+        </p>
+      )}
       {playerRow(top)}
       <ChessBoard state={state} onMove={(f, t) => play(f, t)} />
       {playerRow(bottom)}
@@ -308,7 +377,7 @@ export function GamePage(props: { id: string }) {
 
       <div class="toolbar">
         <div class="inner">
-          <button class="tool" disabled={total === 0 || viewing} onClick={undo}>
+          <button class="tool" disabled={total === 0 || viewing || botThinking} onClick={undo}>
             <Icon name="undo" size={22} />
             <span>Undo</span>
           </button>

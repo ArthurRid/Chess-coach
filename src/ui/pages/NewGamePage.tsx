@@ -44,6 +44,13 @@ export function NewGamePage() {
         title="New game"
       />
       <div class="pad">
+        <a class="play-bot-row" href="#/bots">
+          <span>
+            <strong>Play a bot</strong>
+            <span class="muted small">On screen, from beginner to full engine</span>
+          </span>
+          <Icon name="chevron" size={20} />
+        </a>
         <div class="field">
           <label for="me">Your name</label>
           <input id="me" value={me} onInput={(e) => setMe((e.target as HTMLInputElement).value)} autocomplete="off" />
