@@ -435,7 +435,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 
 /* ---- Label a game video ---- */
 .label-pic { position: relative; margin: 12px 0; background: #000; border-radius: 6px; overflow: hidden; }
-.label-pic img { display: block; width: 100%; height: auto; }
+.label-pic img, .label-pic video { display: block; width: 100%; height: auto; }
 .label-pic svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .label-a1 { fill: #f26b55; font-weight: 700; paint-order: stroke; stroke: #15130f; stroke-width: 3px; }
 .label-board { max-width: 360px; margin: 8px auto 12px; }

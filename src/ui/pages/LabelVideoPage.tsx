@@ -86,6 +86,10 @@ export function LabelVideoPage() {
   const belief = useRef<number[][]>([]);
   const looksHere = useRef<Float32Array | null>(null);
   const stopped = useRef(false);
+  /** When the last confirmed position was seen: the clip of a move starts from there. */
+  const refAt = useRef(0);
+  const clip = useRef<HTMLVideoElement>(null);
+  const [slow, setSlow] = useState(true);
   /** A still picture the person said shows no move: wait until the board looks different from it. */
   const skipped = useRef<Float32Array | null>(null);
   /** Squares that changed at this still moment, and those already explained by moves confirmed here. */
@@ -167,6 +171,7 @@ export function LabelVideoPage() {
     await setUpSet(await setupSamples(frame, frame.width, frame.height, c));
     reference.current = looksOf(v, c);
     at.current = setupAt;
+    refAt.current = setupAt;
     setMessage('');
     void scan(c);
   }
@@ -236,6 +241,7 @@ export function LabelVideoPage() {
 
   function nextMoment() {
     if (looksHere.current) reference.current = looksHere.current;
+    refAt.current = at.current;
     if (grid) void scan(grid);
   }
 
@@ -285,6 +291,23 @@ export function LabelVideoPage() {
   }
 
   // ---- drawing ----
+  /** The clip shown for a move: from the last confirmed position (at most 4 s back) to just after the board went still. */
+  function clipStart() {
+    return Math.max(refAt.current, at.current - 4);
+  }
+  function clipEnd() {
+    return at.current + 0.4;
+  }
+
+  // Restart the clip at each new moment, and follow the speed button.
+  useEffect(() => {
+    const v = clip.current;
+    if (!v || phase !== 'ask') return;
+    v.playbackRate = slow ? 0.5 : 1;
+    if (v.readyState >= 1 && (v.currentTime < clipStart() || v.currentTime > clipEnd())) v.currentTime = clipStart();
+    void v.play().catch(() => undefined);
+  }, [phase, slow, still]);
+
   function picture() {
     if (!still) return null;
     const { w, h } = still;
@@ -293,7 +316,28 @@ export function LabelVideoPage() {
     const a1 = H ? project(H, { x: 0.5, y: 0.5 }) : null;
     return (
       <div class="label-pic">
-        <img src={still.url} alt="" />
+        {phase === 'ask' && url ? (
+          <video
+            ref={clip}
+            src={url}
+            muted
+            playsInline
+            autoPlay
+            preload="auto"
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              v.playbackRate = slow ? 0.5 : 1;
+              v.currentTime = clipStart();
+              void v.play().catch(() => undefined);
+            }}
+            onTimeUpdate={(e) => {
+              const v = e.currentTarget;
+              if (v.currentTime >= clipEnd()) v.currentTime = clipStart();
+            }}
+          />
+        ) : (
+          <img src={still.url} alt="" />
+        )}
         <svg ref={svg} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" onPointerDown={(e) => tap(e as unknown as PointerEvent)}>
           {H && gridLines(H).map(([a, b], i) => <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="rec-grid" stroke-width={stroke} />)}
           {phase === 'setup' && a1 && (
@@ -394,6 +438,7 @@ export function LabelVideoPage() {
             {!correcting && top?.san && <button class="btn primary" onClick={() => accept(top.san!, true)}>Yes</button>}
             {!correcting && <button class="btn" onClick={() => setCorrecting(true)}>{top?.san ? 'No, other move' : 'A move was made'}</button>}
             {correcting && <button class="btn" onClick={() => setCorrecting(false)}>Back</button>}
+            <button class="btn" onClick={() => setSlow(!slow)}>{slow ? 'Normal speed' : 'Slow motion'}</button>
             <button class="btn" onClick={noMoveHere}>No move here</button>
             {moves.length > 0 && <button class="btn" onClick={undoLast}>Undo last</button>}
           </div>
