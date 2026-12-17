@@ -24,6 +24,8 @@ export interface SavedGame {
   deletedAt?: number;
   /** Increments on every save; used to merge backups safely. */
   revision: number;
+  /** Set when the opponent is one of the app's bots. */
+  bot?: { id: string; name: string; rating: number };
 }
 
 export function newGameId(): string {
@@ -36,7 +38,13 @@ export function pgnDate(time: number): string {
   return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
 }
 
-export function createGame(options: { white: string; black: string; myColor: PlayerColor | null; now?: number }): SavedGame {
+export function createGame(options: {
+  white: string;
+  black: string;
+  myColor: PlayerColor | null;
+  now?: number;
+  bot?: SavedGame['bot'];
+}): SavedGame {
   const now = options.now ?? Date.now();
   return {
     id: newGameId(),
@@ -46,11 +54,12 @@ export function createGame(options: { white: string; black: string; myColor: Pla
     black: options.black.trim() || 'Black',
     myColor: options.myColor,
     date: pgnDate(now),
-    event: 'Casual game',
+    event: options.bot ? 'Game against a bot' : 'Casual game',
     result: '*',
     moves: [],
     finished: false,
     revision: 0,
+    ...(options.bot ? { bot: options.bot } : {}),
   };
 }
 
@@ -65,7 +74,7 @@ export function toPgn(game: SavedGame): string {
   const chess = replay(game);
   const headers: Record<string, string> = {
     Event: game.event,
-    Site: 'Over the board',
+    Site: game.bot ? 'Chess Coach' : 'Over the board',
     Date: game.date,
     White: game.white,
     Black: game.black,

@@ -2,8 +2,8 @@
  * The bots in the app. A new bot is a new entry here (plus its openings in scripts/build-bot-books.mjs):
  * no other code needs to change.
  *
- * `rating` is the target. The rating shown in the app will be the measured one, once step 2 of the plan
- * has played enough test games.
+ * `rating` is the target. `maiaElo` and `maxDrop` were tuned with test games against real players' mistakes
+ * (step 2 of the plan, 2026-12-17) so that each bot plays near its target; Pip needed no change.
  */
 import type { BotProfile } from './types';
 
@@ -19,6 +19,8 @@ export const BOTS: readonly BotProfile[] = [
   },
   {
     id: 'benny',
+    maiaElo: 875,
+    maxDrop: 70,
     name: 'Benny',
     rating: 1000,
     kind: 'human',
@@ -28,6 +30,8 @@ export const BOTS: readonly BotProfile[] = [
   },
   {
     id: 'rosa',
+    maiaElo: 750,
+    maxDrop: 70,
     name: 'Rosa',
     rating: 1100,
     kind: 'human',
@@ -37,6 +41,8 @@ export const BOTS: readonly BotProfile[] = [
   },
   {
     id: 'marguerite',
+    maiaElo: 1500,
+    maxDrop: 70,
     name: 'Marguerite',
     rating: 1500,
     kind: 'human',
@@ -44,8 +50,15 @@ export const BOTS: readonly BotProfile[] = [
     hello: "Hello, I'm Marguerite. Ready when you are.",
     lean: { check: 0.4, forward: 0.15, trade: -0.3 },
   },
-  ...[600, 1200, 1800, 2400].map(
-    (rating): BotProfile => ({
+  ...(
+    [
+      [600, 600, 80],
+      [1200, 1050, 70],
+      [1800, 1900, 45],
+      [2400, 2600, 22],
+    ] as const
+  ).map(
+    ([rating, maiaElo, maxDrop]): BotProfile => ({
       id: `ladder-${rating}`,
       name: 'Ladder',
       rating,
@@ -53,6 +66,8 @@ export const BOTS: readonly BotProfile[] = [
       style: 'Plain human style, no taste',
       hello: "Hi, I'm Ladder. Pick a step.",
       lean: {},
+      maiaElo,
+      maxDrop,
     }),
   ),
   {

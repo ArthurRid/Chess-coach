@@ -107,3 +107,12 @@ export async function createEngine(options: CreateOptions = {}): Promise<Engine>
   }
   return StockfishEngine.create(ENGINES.lite);
 }
+
+/**
+ * The small engine on its own, for jobs that need many quick looks rather than the strongest score:
+ * the bots' safety check (their ratings were measured with this engine).
+ */
+export async function createLiteEngine(): Promise<Engine> {
+  const { StockfishEngine } = await import('./stockfish');
+  return StockfishEngine.create(ENGINES.lite);
+}
