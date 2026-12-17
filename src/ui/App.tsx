@@ -11,6 +11,7 @@ import { BenchmarkPage } from './pages/BenchmarkPage';
 import { AboutPage } from './pages/AboutPage';
 import { CameraPage } from './pages/CameraPage';
 import { RecordCameraPage } from './pages/RecordCameraPage';
+import { LabelVideoPage } from './pages/LabelVideoPage';
 
 function pageFor(route: string) {
   const [, section, id, extra] = route.split('/');
@@ -33,6 +34,8 @@ function pageFor(route: string) {
       return <BenchmarkPage />;
     case 'camera':
       return <CameraPage />;
+    case 'label':
+      return <LabelVideoPage />;
     case 'record':
       return id ? <RecordCameraPage key={id} id={id} /> : <GamesPage />;
     case 'about':

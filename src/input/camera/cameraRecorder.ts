@@ -18,6 +18,7 @@ import { colours, MoveTracker, type Belief, type TrackerEvent } from './moveTrac
 import { readBoard, readSquares, setUpSet, setupSamples } from './recognizer';
 import { makeGray, snapOnImage, type Gray } from './snap';
 import { lockIsSure, lockStart, polishLock } from './gridLock';
+import { gridPattern } from './gridCheck';
 import { squareBoxes } from './squares';
 
 /** Width of the small picture the fast eye uses. */
@@ -57,7 +58,12 @@ export interface StartResult {
   matched: number;
   /** The board is so small or flat in the picture that the far squares cannot be read reliably. */
   tooSmall?: boolean;
+  /** Squares (a1 = 0) that still don't look like the starting position after learning the set. */
+  wrong?: number[];
 }
+
+/** Squares out of 64 that must look right (after learning the set) before a checked grid is accepted. */
+export const START_NEEDED = 60;
 
 /** Height of the flattest square, as a share of the picture height: below this, far squares are too small to read. */
 const MIN_SQUARE = 0.018;
@@ -88,7 +94,7 @@ const START_COLOURS = colours(new Chess());
 const topColour = (p: readonly number[]) => (p[0] >= p[1] && p[0] >= p[2] ? 0 : p[1] >= p[2] ? 1 : 2);
 
 /** Reads the board once and finds which corner is a1, by how well each turn matches the starting position. */
-async function bestTurn(frame: HTMLCanvasElement, snapped: Point[]): Promise<{ corners: Point[]; matched: number }> {
+export async function bestTurn(frame: HTMLCanvasElement, snapped: Point[]): Promise<{ corners: Point[]; matched: number }> {
   const { width: w, height: h } = frame;
   // One reading is enough for all four turns: a square's picture does not depend on what it is called.
   const reading = await readBoard(frame, w, h, snapped, true);
@@ -210,6 +216,12 @@ export async function locateBoard(frame: HTMLCanvasElement): Promise<BoardGuess>
   return { corners, sure: lockIsSure(lock) };
 }
 
+/** How clearly the grid's empty middle shows light and dark squares (see gridCheck.gridPattern). */
+export function patternOn(frame: HTMLCanvasElement, corners: Point[]): number {
+  const { g, scale } = grayOf(frame);
+  return gridPattern(g, scaled(corners, scale));
+}
+
 /** Polishes corners the person placed by hand: small moves only, never a whole square. */
 export function polishCorners(frame: HTMLCanvasElement, corners: Point[]): Point[] {
   const { g, scale } = grayOf(frame);
@@ -237,10 +249,23 @@ export async function startFrom(frame: HTMLCanvasElement, corners: Point[], chec
       if (best.matched >= 62) break;
     }
   }
-  if (best.matched < (checked ? 48 : 52)) return { corners: null, matched: best.matched };
+  if (best.matched < (checked ? 48 : 52)) return { corners: null, matched: best.matched, wrong: wrongSquares((await readBoard(frame, w, h, best.corners, true)).squares) };
   onStep('Getting to know your chess set…');
   await setUpSet(await setupSamples(frame, w, h, best.corners));
-  return best;
+  if (!checked) return best;
+  // A checked grid must really show the starting position, square by square, with the set learnt.
+  onStep('Checking every square…');
+  const wrong = wrongSquares((await readBoard(frame, w, h, best.corners)).squares);
+  if (64 - wrong.length < START_NEEDED) return { corners: null, matched: 64 - wrong.length, wrong };
+  return { ...best, matched: 64 - wrong.length, wrong };
+}
+
+function wrongSquares(squares: ReadonlyArray<{ colour: readonly number[] }>): number[] {
+  const out: number[] = [];
+  squares.forEach((sq, s) => {
+    if (topColour(sq.colour) !== START_COLOURS[s]) out.push(s);
+  });
+  return out;
 }
 
 /** Both steps without a person checking the grid (used by tests and the camera test page). */
