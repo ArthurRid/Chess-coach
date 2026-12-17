@@ -26,6 +26,10 @@ export interface BotProfile {
   /** Calm, short hello shown in the bot's speech bubble. */
   hello: string;
   lean: StyleLean;
+  /** Maia-3's rating setting, when it differs from `rating` (calibrated by test games). */
+  maiaElo?: number;
+  /** Largest win% drop the safety check allows, when it differs from the default for `rating`. */
+  maxDrop?: number;
 }
 
 export interface BotMoveRequest {

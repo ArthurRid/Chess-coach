@@ -114,7 +114,8 @@ export function createBot(profile: BotProfile, deps: BotDeps): BotPlayer {
       if (book) return finish(book, 'book', [], 1);
     }
 
-    const prediction = await deps.model.predict(request.moves, profile.rating, request.opponentRating ?? profile.rating, request.startFen);
+    const elo = profile.maiaElo ?? profile.rating;
+    const prediction = await deps.model.predict(request.moves, elo, request.opponentRating ?? elo, request.startFen);
     const leaned = applyLean(chess, prediction.moves, profile.lean, played.length);
 
     const candidates: ConsideredMove[] = [];
@@ -130,7 +131,7 @@ export function createBot(profile: BotProfile, deps: BotDeps): BotPlayer {
     const best = await deps.engine.analyse(chess.fen(), { nodes: SAFETY_NODES, multiPv: 1 });
     const bestWin = best.lines[0] ? winPercentFromScore(best.lines[0].score) : 50;
     for (const c of candidates) c.winPercent = await winAfter(deps.engine, chess, c.uci);
-    const limit = allowedDrop(profile.rating);
+    const limit = profile.maxDrop ?? allowedDrop(profile.rating);
     const top = Math.max(bestWin, ...candidates.map((c) => c.winPercent ?? 0));
     for (const c of candidates) c.dropped = top - (c.winPercent ?? 0) > limit;
     let keep = candidates.filter((c) => !c.dropped);
