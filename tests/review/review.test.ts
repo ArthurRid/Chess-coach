@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { analyseGame, isComplete, secondPassPositions, type StoredAnalysis } from '../../src/core/review/analysis';
-import { buildReport } from '../../src/core/review/report';
+import { beingMated, buildReport } from '../../src/core/review/report';
 import { nodeStockfish } from '../helpers/nodeEngine';
 
 const engine = nodeStockfish();
@@ -65,4 +65,14 @@ describe('game review with the real engine', () => {
     expect(second.moves).toEqual(['e4', 'c5']);
     expect(second.positions[2]).not.toEqual(first.positions[2]);
   }, 60_000);
+});
+
+describe('phase accuracy leaves out moves made while being mated', () => {
+  it('flags only the side that is being mated', () => {
+
+    const m = (color: 'white' | 'black', mateValue: number) => ({ color, scoreBefore: { kind: 'mate', mate: mateValue } }) as never;
+    expect(beingMated(m('white', -3))).toBe(true);
+    expect(beingMated(m('black', -3))).toBe(false);
+    expect(beingMated(m('black', 2))).toBe(true);
+  });
 });

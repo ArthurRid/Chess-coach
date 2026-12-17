@@ -116,6 +116,12 @@ export interface ReportOptions {
 
 const JUDGEMENT_OF: Partial<Record<V2Class, Judgement>> = { inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' };
 
+/** The mover was already being mated by force before this move. */
+export function beingMated(m: MoveReview): boolean {
+  const before = pov(m.scoreBefore, m.color);
+  return before.kind === 'mate' && before.mate < 0;
+}
+
 export function buildReport(analysis: StoredAnalysis, options: ReportOptions = {}): GameReport {
   const rating = options.rating ?? DEFAULT_V2.rating;
   const settings = { ...DEFAULT_V2, rating };
@@ -225,7 +231,9 @@ export function buildReport(analysis: StoredAnalysis, options: ReportOptions = {
   const phaseAccuracy: GameReport['phaseAccuracy'] = { white: {}, black: {} };
   if (division.middle !== null) {
     for (const phase of ['opening', 'middlegame', 'endgame'] as const) {
-      const a = coachAccuracy((m) => m.phase === phase);
+      // Moves made while already being mated by force had no choice that mattered, so they say
+      // nothing about how well a phase was played (they still count in the game accuracy, as on Chess.com).
+      const a = coachAccuracy((m) => m.phase === phase && !beingMated(m));
       if (a.white !== null) phaseAccuracy.white[phase] = a.white;
       if (a.black !== null) phaseAccuracy.black[phase] = a.black;
     }
