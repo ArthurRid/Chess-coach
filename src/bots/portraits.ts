@@ -39,7 +39,8 @@ export const LOOKS: Record<string, Look> = {
 
 /** SVG markup of a bot's portrait. */
 export function botPortrait(id: string): string {
-  if (id === 'machine') return machineSvg();
+  if (id === 'ladder-1800') return rinkeSvg();
+  if (id === 'machine') return fischSvg();
   if (id === 'marguerite') return aceSvg();
   return portraitSvg(LOOKS[id] ?? LOOKS.ladder);
 }
@@ -144,7 +145,61 @@ export function portraitSvg(o: Look): string {
  const portrait = tilt ? `<g transform="rotate(${tilt} 50 54)">${head}${face}${front}</g>` : head+face+front;
  return `<svg viewBox="14 11 72 72" xmlns="http://www.w3.org/2000/svg">${back}${body}${portrait}</svg>`;
 }
-export function machineSvg(): string {return `<svg viewBox="14 11 72 72" xmlns="http://www.w3.org/2000/svg"><rect x="20" y="16" width="60" height="62" rx="14" fill="#2a2621" stroke="#CFA86A" stroke-width="2"/><circle cx="38" cy="44" r="6" fill="#CFA86A"/><circle cx="62" cy="44" r="6" fill="#CFA86A"/><rect x="36" y="60" width="28" height="4" rx="2" fill="#CFA86A" opacity=".6"/><path d="M50 16 L50 6" stroke="#CFA86A" stroke-width="2"/><circle cx="50" cy="5" r="3" fill="#CFA86A"/><path d="M14 101 Q16 84 34 80 L66 80 Q84 84 86 101Z" fill="#2a2621"/></svg>`;}
+
+function rinkeSvg(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<path fill="#634531" d="M37 53L40 60L38 75L33 77Q32 69 37 64Z"/>
+<path fill="#d49d7d" d="M37 54H63L64 72L73 77L51 89L28 77L36 72Z"/>
+<path fill="#2268b7" d="M0 100Q3 80 27 76L36 74L50 81L64 74L73 76Q97 80 100 100Z"/>
+<path fill="#edc876" d="M0 100Q2 85 17 81L10 100ZM100 100Q98 85 83 81L90 100ZM29 76L39 73Q50 78 61 73L71 76L50 87Z"/>
+<path fill="#d63b42" d="M6 88Q15 77 35 73L26 80Z M94 88Q85 77 65 73L74 80Z"/>
+<path fill="#262330" d="M35 89L78 87V101H35Z"/><path fill="#fff3db" d="M37 91L76 89V101H37Z"/>
+<text font-family="Manrope, sans-serif" font-size="10" font-weight="700" fill="#262330" text-anchor="middle" x="56" y="99" transform="rotate(-3 50 98)">BeeR</text>
+
+<path fill="#d7a081" d="M28 37Q21 32 23 43Q24 50 30 49M72 37Q79 32 77 43Q76 50 70 49"/>
+<path fill="#efbda0" d="M28 28Q29 11 50 11T72 28L71 47L68 57Q59 68 54 68H46Q41 68 32 57L29 47Z"/>
+<path fill="#836248" d="M27 41L24 25Q25 16 33 12Q40 4 50 7Q61 4 68 13Q75 17 76 27L72 41L69 28L64 19L55 16L50 17L44 16L36 19L31 28L29 41Z"/>
+<path fill="none" stroke="#b18b67" stroke-linecap="round" stroke-width="1.5" d="M50 8V15M46 10Q35 12 28 24M54 10Q65 12 72 24"/>
+<path fill="none" stroke="#664630" stroke-width="3.1" stroke-linecap="round" d="M32 32Q39 30 45 32M55 32Q61 30 68 32"/>
+<g transform="translate(39 39)">
+<ellipse rx="5.1" ry="2.6" fill="#fff7ec"/>
+<circle cx="0" r="2.6" fill="#464335"/>
+<circle cx="0.9" cy="-.7" r=".72" fill="white"/>
+<path d="M-5 0Q-1 -3.4 5 -1" stroke="#885c45" stroke-width=".85" fill="none"/>
+<circle r="8.5" fill="none" stroke="#382c28" stroke-width="1.25"/></g><g transform="translate(61 39)">
+<ellipse rx="5.1" ry="2.6" fill="#fff7ec"/>
+<circle cx="0" r="2.6" fill="#464335"/>
+<circle cx="0.9" cy="-.7" r=".72" fill="white"/>
+<path d="M-5 0Q-1 -3.4 5 -1" stroke="#885c45" stroke-width=".85" fill="none"/>
+<circle r="8.5" fill="none" stroke="#382c28" stroke-width="1.25"/></g>
+<path d="M31 36L25 33M47 36Q50 34 53 36M69 36L75 33" stroke="#382c28" stroke-width="1.25" fill="none"/>
+<path d="M49 39L46 49Q49 52 54 49" stroke="#c58b72" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path fill="#825536" opacity=".39" d="M40 55Q44 51 50 53Q56 51 60 55L50 54Z"/>
+<path d="M42 56Q50 55.5 58 56" stroke="#763c32" stroke-linecap="round" stroke-width="2" fill="none"/>
+<path d="M45 63Q50 64 55 63" stroke="#b78365" stroke-linecap="round" stroke-width="1.7" fill="none"/>
+
+</svg>`;
+}
+
+function fischSvg(): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<path fill="#df6c35" d="M67 47Q82 33 97 33L92 53L97 73Q83 72 67 58Z"/>
+<path fill="#f59741" d="M82 53L94 43L92 53L94 63Z"/>
+<path fill="#f5a647" d="M9 49Q9 17 41 17Q62 17 71 37L80 53Q71 86 41 86Q17 85 10 58Q9 54 9 49Z"/>
+<path fill="#31486a" d="M10 58Q25 66 40 63Q62 61 73 40L80 53Q71 86 41 86Q17 85 10 58Z"/>
+<path fill="#fff4dd" d="M23 62Q39 66 54 59L40 85Z"/>
+<path fill="#ad3e38" d="M33 64L43 63L41 69L45 80L40 85L35 80L37 69Z"/>
+<path fill="#506586" d="M25 62L16 60L21 68L18 70L39 86ZM53 59L63 52L61 62L66 62L41 86Z"/>
+<path fill="#df6c35" d="M62 50Q75 50 82 66Q65 67 62 50Z"/>
+<path fill="#70452e" d="M10 43Q6 10 40 9Q67 7 71 37Q64 24 52 22Q39 32 15 29Z"/>
+<path d="M52 22Q44 28 31 28" stroke="#512f1e" stroke-width="1.8" fill="none"/>
+<g transform="translate(24 41)"><ellipse rx="6" ry="5" fill="#fff8ec"/><circle r="3.3" cx="-.9" fill="#38261c"/><circle cy="-1" r=".9" fill="white"/></g><g transform="translate(50 41)"><ellipse rx="6" ry="5" fill="#fff8ec"/><circle r="3.3" cx="-.9" fill="#38261c"/><circle cy="-1" r=".9" fill="white"/></g>
+<path d="M18 33L30 36M44 36L56 32" stroke="#4b3023" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+<path d="M60 41Q65 46 59 51" fill="none" stroke="#d57a35" stroke-width="2.2" stroke-linecap="round"/>
+<ellipse cx="36" cy="54" rx="7.5" ry="5.6" fill="#e27748"/><ellipse cx="36" cy="54" rx="4" ry="2.6" fill="#7e3829"/>
+<g fill="none" stroke="#96c7c7" stroke-width="1.8"><circle cx="77" cy="25" r="3.1"/><circle cx="87" cy="14" r="5"/></g>
+</svg>`;
+}
 
 function aceSvg(): string {
   return `<svg viewBox="14 11 72 72" xmlns="http://www.w3.org/2000/svg">

@@ -54,7 +54,7 @@ export const BOTS: readonly BotProfile[] = [
     [
       [600, 600, 80, "Milan the Mindless", "ChatGPT, I’m playing chess. Just give me the move. No explanation."],
       [1200, 1050, 70, "Maurits the Menace", "I’d offer peace, but I’ve already started cooking."],
-      [1800, 1900, 45, "Ladder 1800", "Hi, I'm Ladder. Pick a step."],
+      [1800, 1900, 45, "Rinke the Rookless", "Castling is just admitting you’re scared."],
       [2400, 2600, 22, "Arthur Fischer", "Take your time. I’ve already decided how you lose."],
     ] as const
   ).map(
@@ -72,11 +72,11 @@ export const BOTS: readonly BotProfile[] = [
   ),
   {
     id: 'machine',
-    name: 'The Machine',
+    name: 'Fisch',
     rating: 3000,
     kind: 'engine',
     style: 'Plays the best move it finds',
-    hello: "Hello. I'm The Machine.",
+    hello: "Blub blub. (You’re playing for second.)",
     lean: {},
   },
 ];
@@ -87,6 +87,8 @@ export function botById(id: string): BotProfile | undefined {
 
 // A second line for the existing opening bubble, before either side has played twice.
 export const openingLines = new Map<string, string>([
+  ['ladder-1800', 'I’m bringing my king out. He paid to play too.'],
+  ['machine', 'Blub. (I calculated this yesterday.)'],
   ['pip', 'My queen solos your entire bloodline. WATCH.'],
   ['ladder-600', 'It says ‘trust your instincts.’ I’m screwed.'],
   ['benny', 'When we disagree, that’s your first mistake.'],

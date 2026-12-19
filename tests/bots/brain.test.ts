@@ -113,7 +113,7 @@ describe('bots choose moves', () => {
     expect(move.considered.find((c) => c.uci === move.uci)?.dropped).toBe(false);
   }, 60_000);
 
-  it('The Machine plays Stockfish and finds mate in one', async () => {
+  it('Fisch plays Stockfish and finds mate in one', async () => {
     const bot = createBot(botById('machine')!, { model, engine });
     const move = await bot.chooseMove({ moves: ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6'] });
     expect(move.san).toBe('Qxf7#');

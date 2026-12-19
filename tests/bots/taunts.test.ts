@@ -4,12 +4,12 @@ import { BOTS, openingLines } from '../../src/bots/profiles';
 import { endEvent, events, moveEvent, taunts, type Taunt } from '../../src/bots/taunts';
 
 describe('bot speech', () => {
-  it('has 20 distinct reactions per new character and leaves the other bots alone', () => {
+  it('has 20 distinct reactions for every character', () => {
     expect([...taunts.keys()].sort()).toEqual([...openingLines.keys()].sort());
-    expect(BOTS.filter(b => !taunts.has(b.id)).map(b => b.id)).toEqual(['ladder-1800', 'machine']);
+    expect([...taunts.keys()].sort()).toEqual(BOTS.map(b => b.id).sort());
     const all = [...taunts.values()].flatMap(lines => events.map(key => lines[key].trim()));
     expect(all.every(Boolean)).toBe(true);
-    expect(new Set(all).size).toBe(140);
+    expect(new Set(all).size).toBe(180);
   });
 
   const cases: [string, string, Taunt, Taunt][] = [

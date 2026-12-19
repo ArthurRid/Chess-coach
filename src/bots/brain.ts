@@ -5,7 +5,7 @@
  * 3. taste: the probabilities are nudged towards the bot's style (capped, see lean.ts);
  * 4. safety check: a quick Stockfish look throws out moves far worse than a player of that level plays;
  * 5. pick: one of the remaining moves by chance, weighted by probability, with a natural thinking time.
- * "The Machine" skips all that and plays Stockfish's best move.
+ * Fisch skips all that and plays Stockfish's best move.
  */
 import { Chess } from 'chess.js';
 import type { Engine } from '../engine/types';
@@ -17,7 +17,7 @@ import type { BotMove, BotMoveRequest, BotPlayer, BotProfile, ConsideredMove } f
 
 /** Positions Stockfish looks at per candidate move in the safety check (about 0.04 s on an iPhone 13). */
 export const SAFETY_NODES = 20_000;
-/** The Machine searches as much as Lichess's analysis does per move. */
+/** Fisch searches as much as Lichess's analysis does per move. */
 export const MACHINE_NODES = 1_000_000;
 /** The safety check looks at the likeliest moves until they cover this much probability… */
 export const CANDIDATE_MASS = 0.95;

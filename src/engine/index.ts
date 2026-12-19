@@ -7,6 +7,8 @@
  * - lite: a smaller network (about 2 MB), used when the full one cannot load.
  */
 import type { Engine } from './types';
+// Keep the worker launcher in the page bundle across deployments. The worker and WASM load on demand.
+import { StockfishEngine } from './stockfish';
 
 export type EngineFlavor = 'full' | 'lite';
 
@@ -87,7 +89,6 @@ export function activeFlavor(): EngineFlavor {
 }
 
 export async function createEngine(options: CreateOptions = {}): Promise<Engine> {
-  const { StockfishEngine } = await import('./stockfish');
   if (activeFlavor() === 'full') {
     const s = storage();
     let starting = false;
@@ -113,6 +114,5 @@ export async function createEngine(options: CreateOptions = {}): Promise<Engine>
  * the bots' safety check (their ratings were measured with this engine).
  */
 export async function createLiteEngine(): Promise<Engine> {
-  const { StockfishEngine } = await import('./stockfish');
   return StockfishEngine.create(ENGINES.lite);
 }

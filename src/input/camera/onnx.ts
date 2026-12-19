@@ -1,22 +1,18 @@
-/** Loads ONNX Runtime Web once (WebAssembly, one thread: GitHub Pages cannot enable shared memory for threads). */
-type Ort = typeof import('onnxruntime-web/wasm');
-
-let ortPromise: Promise<Ort> | null = null;
+// Bundle the JS loader with the page. A tab left open through a deploy must
+// not request a retired, hashed JS chunk on its first bot move or camera use.
+import * as ort from 'onnxruntime-web/wasm';
 
 export function assetUrl(path: string): string {
   return new URL(path, document.baseURI).href;
 }
 
-export function loadOrt(): Promise<Ort> {
-  ortPromise ??= import('onnxruntime-web/wasm')
-    .then((ort) => {
-      ort.env.wasm.numThreads = 1;
-      ort.env.wasm.wasmPaths = { wasm: assetUrl('ort/ort-wasm-simd-threaded.wasm') };
-      return ort;
-    })
-    .catch((e) => {
-      ortPromise = null;
-      throw e;
-    });
-  return ortPromise;
+// The WASM binary and model still load on demand, when a session is created.
+let configured = false;
+export async function loadOrt(): Promise<typeof ort> {
+  if (!configured) {
+    ort.env.wasm.numThreads = 1;
+    ort.env.wasm.wasmPaths = { wasm: assetUrl('ort/ort-wasm-simd-threaded.wasm') };
+    configured = true;
+  }
+  return ort;
 }
