@@ -1,6 +1,8 @@
+import { controlLabel } from '../../core/game/clock';
+import { TimePicker } from '../components/Clock';
 import { useState } from 'preact/hooks';
 import { endpoint, randomId, resumeKey, useRoom } from '../../online/useRoom';
-import { waiting, type Match } from '../../online/match';
+import { waiting } from '../../online/match';
 import { myName } from '../store';
 import { prepareSounds } from '../boardSounds';
 import { Icon } from '../components/Icon';
@@ -8,19 +10,7 @@ import { NavBar } from '../components/NavBar';
 import { LiveBoard } from './LiveBoard';
 import './friend.css';
 
-const presets = [
-  ['Bullet', 60, 0],
-  ['Bullet', 60, 1],
-  ['Bullet', 120, 1],
-  ['Blitz', 180, 0],
-  ['Blitz', 180, 2],
-  ['Blitz', 300, 0],
-  ['Rapid', 600, 0],
-  ['Rapid', 900, 10],
-  ['Rapid', 1800, 0],
-] as const;
-const summary = (s: Match) =>
-  s.base ? s.base / 60 + ' min' + (s.increment ? ' + ' + s.increment + ' sec' : '') : 'Unlimited';
+const summary = controlLabel;
 function Header({ title = 'Play a friend', back = '#/new' }) {
   return (
     <NavBar
@@ -50,16 +40,13 @@ function Name({ name, set }: { name: string; set: (v: string) => void }) {
 const valid = (s: string) => !!s.trim() && !/["\\]/.test(s);
 function Setup() {
   const [name, set] = useState(myName() === 'Me' ? '' : myName());
-  const [pick, choose] = useState(6);
-  const [minutes, setMin] = useState(10),
-    [seconds, setSec] = useState(5);
+  const [control, choose] = useState({base:600, increment:0});
   const [side, colour] = useState('random');
   const last = localStorage.getItem(resumeKey);
   function create() {
     prepareSounds();
     const id = randomId();
-    const base = pick === 10 ? minutes * 60 : (presets[pick]?.[1] ?? 0);
-    const increment = pick === 10 ? seconds : (presets[pick]?.[2] ?? 0);
+    const {base, increment} = control;
     sessionStorage.setItem('create.' + id, JSON.stringify({ name: name.trim(), side, base, increment }));
     location.hash = '/friend/' + id;
   }
@@ -73,54 +60,7 @@ function Setup() {
           </a>
         )}
         <Name name={name} set={set} />
-        <div>
-          <b>Time control</b>
-          {['Bullet', 'Blitz', 'Rapid'].map((group) => (
-            <div class="duel-line" key={group}>
-              <small>{group}</small>
-              {presets.map(
-                ([kind, base, inc], j) =>
-                  kind === group && (
-                    <button key={j} class="btn" aria-pressed={pick === j} onClick={() => choose(j)}>
-                      {base / 60}
-                      {inc ? ' + ' + inc : ' min'}
-                    </button>
-                  ),
-              )}
-            </div>
-          ))}
-          <div class="duel-actions">
-            {['Unlimited', 'Custom'].map((v, i) => (
-              <button class="btn" key={v} aria-pressed={pick === i + 9} onClick={() => choose(i + 9)}>
-                {v}
-              </button>
-            ))}
-          </div>
-          {pick === 10 && (
-            <div class="duel-actions">
-              <label>
-                Minutes
-                <input
-                  type="number"
-                  min="1"
-                  max="180"
-                  value={minutes}
-                  onInput={(e) => setMin(e.currentTarget.valueAsNumber)}
-                />
-              </label>
-              <label>
-                Increment (sec)
-                <input
-                  type="number"
-                  min="0"
-                  max="60"
-                  value={seconds}
-                  onInput={(e) => setSec(e.currentTarget.valueAsNumber)}
-                />
-              </label>
-            </div>
-          )}
-        </div>
+        <TimePicker value={control} choose={choose}/>
         <div>
           <b>Play as</b>
           <div class="duel-actions">
@@ -134,17 +74,7 @@ function Setup() {
         <button
           class="btn primary large"
           onClick={create}
-          disabled={
-            !endpoint ||
-            !valid(name) ||
-            (pick === 10 &&
-              (!Number.isInteger(minutes) ||
-                minutes < 1 ||
-                minutes > 180 ||
-                !Number.isInteger(seconds) ||
-                seconds < 0 ||
-                seconds > 60))
-          }
+          disabled={!endpoint || !valid(name)}
         >
           <Icon name="share" /> Create invite link
         </button>

@@ -1,3 +1,5 @@
+import { ClockFace } from '../components/Clock';
+import { flag, press, runningSide } from '../../core/game/clock';
 import { usePremoves } from '../premovePreference';
 import { playEnd, playMove, prepareSounds, soundsEnabled, setSoundsEnabled } from '../boardSounds';
 import { Recording } from '../../storage/recording';
@@ -118,6 +120,31 @@ export function GamePage(props: { id: string }) {
   const gameRef = useRef(game);
   gameRef.current = game;
   const persistRef = useRef<(next: SavedGame) => Promise<void>>(async () => undefined);
+  function timeout(current: SavedGame) {
+    if (gameRef.current !== current || current.finished) return;
+    updateQueue([]);
+    setPromotion(null);
+    setSheet(null);
+    setViewPly(null);
+    playEnd();
+    void persistRef.current({ ...current, ...flag(replay(current)), finished: true });
+  }
+  useEffect(() => {
+    if (!game?.clock || game.finished || saveState !== 'saved') return;
+    const c = game.clock;
+    const deadline = c.since + c.history.at(-1)![runningSide(c)];
+    let timer: ReturnType<typeof setTimeout>;
+    function check() {
+      clearTimeout(timer);
+      const left = deadline - Date.now();
+      if (left <= 0) timeout(game!);
+      else timer = setTimeout(check, Math.min(left, 60000));
+    }
+    check();
+    document.addEventListener('visibilitychange', check);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', check); };
+  }, [game, saveState]);
+
   const botTurn = saveState === 'saved' && !!game?.bot && !game.finished && game.myColor !== null && (game.moves.length % 2 === 0 ? 'white' : 'black') !== game.myColor;
   useEffect(() => {
     if (!game || !botTurn) return;
@@ -135,10 +162,22 @@ export function GamePage(props: { id: string }) {
         const now = gameRef.current;
         // Only play if nothing changed meanwhile (an undo, leaving the screen).
         if (cancelled || !now || now.finished || now.moves.length !== at) return;
+        const stamp = Date.now();
+        const clock = now.clock && press(now.clock, stamp);
+        if (clock === null) return timeout(now);
         const board = replay(now);
         const played = board.move(move.san);
         const next: SavedGame = { ...now, moves: [...now.moves, played.san] };
+        if (clock) next.clock = clock;
+        const queuedClock = clock && press(clock, stamp, true);
         const reply = playQueued(board, pending.current);
+        if (reply && queuedClock === null) {
+          playEnd();
+          updateQueue([]);
+          await persistRef.current({ ...next, ...flag(replay(next)), finished: true });
+          return;
+        }
+        if (reply && queuedClock) next.clock = queuedClock;
         if (reply) next.moves.push(reply.san);
         const end = automaticEnding(board);
         updateQueue(reply && !end ? pending.current.slice(1) : []);
@@ -187,7 +226,9 @@ export function GamePage(props: { id: string }) {
   }
 
   function play(from: Square, to: Square, promo?: string) {
-    if (botTurn) return;
+    if (botTurn || !game || gameRef.current !== game || game.finished || saveState !== 'saved') return;
+    const clock = game.clock && press(game.clock, Date.now());
+    if (clock === null) return timeout(game);
     const board = replay(game!);
     const candidate = board.moves({ verbose: true }).find((m) => m.from === from && m.to === to);
     if (!candidate) return;
@@ -197,6 +238,7 @@ export function GamePage(props: { id: string }) {
     }
     const move = board.move({ from, to, promotion: promo });
     const next: SavedGame = { ...game!, moves: [...game!.moves, move.san] };
+    if (clock) next.clock = clock;
     const end = automaticEnding(board);
     if (end) Object.assign(next, { finished: true, result: end.result, termination: end.termination });
     playMove(move.san, move.color === 'w' ? 'white' : 'black', !!end);
@@ -216,7 +258,9 @@ export function GamePage(props: { id: string }) {
       if (!lastWasMine && game!.moves.length >= 2) back = 2;
       if (!lastWasMine && game!.moves.length < 2) return;
     }
-    void persist({ ...game!, moves: game!.moves.slice(0, -back), finished: false, result: '*', termination: undefined });
+    const c = game!.clock;
+    const clock = c && { ...c, since: Date.now(), history: c.history.slice(0, -back) };
+    void persist({ ...game!, clock, moves: game!.moves.slice(0, -back), finished: false, result: '*', termination: undefined });
   }
 
   function finish(result: GameResult, termination: string) {
@@ -400,11 +444,13 @@ export function GamePage(props: { id: string }) {
   const playerRow = (c: 'white' | 'black') => (
     <div class="player">
       <span class={`pdot ${c}`} />
-      {nameOf(c)}
+      <span class="player-name">{nameOf(c)}</span>
       <span class="captured">
         {cap[c].text}
         {cap[c].lead > 0 ? ` +${cap[c].lead}` : ''}
       </span>
+      {game.clock && <ClockFace active={runningSide(game.clock) === c} base={game.clock.base}
+        ms={game.clock.history.at(-1)![c]} since={game.clock.since}/>}
     </div>
   );
 
@@ -570,3 +616,4 @@ function EndGameSheet(props: { game: SavedGame; onChoose: (r: GameResult, t: str
     </Sheet>
   );
 }
+

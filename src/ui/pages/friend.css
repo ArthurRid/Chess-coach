@@ -130,20 +130,6 @@
   background: #c9ae85;
   color: #171510;
 }
-.duel-player time {
-  font-size: 21px;
-  font-weight: 800;
-  border-radius: 9px;
-  text-align: center;
-  background: var(--raised);
-  min-width: 88px;
-  margin-left: auto;
-  padding: 5px 10px;
-}
-.duel-player time.running {
-  background: var(--brass);
-  color: var(--on-brass);
-}
 .duel-tools {
   padding: 0 15px;
   text-align: center;

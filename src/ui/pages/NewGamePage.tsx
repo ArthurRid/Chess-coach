@@ -1,3 +1,4 @@
+import { TimePicker } from '../components/Clock';
 import { endpoint } from '../../online/useRoom';
 import { playStart, prepareSounds } from '../boardSounds';
 import { useRef, useState } from 'preact/hooks';
@@ -24,6 +25,7 @@ export function NewGamePage() {
   const [me, setMe] = useState(myName());
   const [opponent, setOpponent] = useState('');
   const [color, setColor] = useState<PlayerColor | null>('white');
+  const [control, choose] = useState({base:0, increment:0});
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<(typeof MODES)[number]>(MODES[0]);
   const [expanded, setExpanded] = useState(false);
@@ -48,6 +50,7 @@ export function NewGamePage() {
     setMyName(myLabel);
     const other = opponent.trim() || 'Opponent';
     const game = createGame({
+      control: mode.icon === 'board' ? control : undefined,
       white: color === 'black' ? other : color === 'white' ? myLabel : 'White',
       black: color === 'black' ? myLabel : color === 'white' ? other : 'Black',
       myColor: color,
@@ -102,6 +105,7 @@ export function NewGamePage() {
             ))}
           </div>
         </div>
+        {mode.icon === 'board' && <TimePicker value={control} choose={choose}/>}
         <button type="submit" class="btn primary large play-action" disabled={busy}>
           {mode.icon === 'bot' ? 'Choose a bot' : mode.icon === 'camera' ? 'Start recording' : 'Start game'}
         </button>

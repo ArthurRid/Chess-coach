@@ -517,6 +517,30 @@ cg-board square.premove-dest { background: radial-gradient(rgba(40, 23, 18, .35)
 cg-board square.oc.premove-dest { background: radial-gradient(transparent 79%, rgba(40, 23, 18, .34) 80%); }
 cg-board square.premove-dest:hover { background-color: rgba(233, 47, 42, .28); }
 
+.btn.time-trigger { width: 100%; gap: 9px; font-size: 15px; padding: 12px 16px; min-height: 48px; }
+.time-trigger strong { margin-left: auto; }
+.time-trigger svg, .time-trigger strong, .time-options h3 { color: var(--brass); }
+.time-options { display: grid; gap: 18px; padding-top: 6px; }
+.time-options h3 { margin: 0 0 7px; font-size: 15px; }
+.time-options > div, .time-options section div { display: flex; gap: 8px; }
+.time-options .btn, .time-options label { flex: 1; min-width: 0; padding-inline: 3px; }
+.time-options .btn[aria-pressed=true], .time-options .btn[aria-expanded=true] {
+  background: #443625; box-shadow: inset 0 0 0 1.5px var(--brass); color: #ffda99;
+}
+.time-options label, .time-options small { font-size: 13px; color: var(--text-2); }
+.time-options input { width: 100%; display: block; margin-top: 6px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--raised-2); border-radius: 10px; padding: 10px; font: 700 16px var(--sans); }
+.player-name, .player .captured { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-name { min-width: 3em; }
+.player .pdot { flex: none; }
+.clock-face { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px;
+  padding: 0 9px; width: 114px; height: 35px; border-radius: 8px; background: var(--raised);
+  color: var(--text-2); font: 800 21px/1 var(--sans); font-variant-numeric: tabular-nums; }
+.clock-face svg { margin-right: auto; flex: none; width: 17px; }
+.duel-player .clock-face { margin-left: auto; }
+.clock-face.running { background: var(--brass); color: var(--on-brass); }
+.clock-face.low { color: #ffa08d; background: #51251f; }
+.clock-face.running.low { background: #b73429; color: white; }
 /* Keep the live board stable as speech, turn status and captured pieces change. */
 .live-game .navbar { height: 60px; }
 .live-game .navbar .s { display: block; line-height: 15px; max-height: 30px; overflow: hidden; overflow-wrap: anywhere; }
@@ -526,3 +550,4 @@ cg-board square.premove-dest:hover { background-color: rgba(233, 47, 42, .28); }
 .live-game .speech-text { display: block; max-height: 60px; overflow-y: auto; overflow-wrap: anywhere; }
 .live-game .player { height: 42px; white-space: nowrap; overflow: hidden; }
 .live-game .player .captured { min-width: 0; overflow-x: auto; white-space: nowrap; }
+

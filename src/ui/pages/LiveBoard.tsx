@@ -1,10 +1,12 @@
+import { ClockFace } from '../components/Clock';
+import { controlLabel } from '../../core/game/clock';
 import { Chess } from 'chess.js';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ChessBoard } from '../../board/ChessBoard';
 import { boardStateFor } from '../../board/legal';
 import { playQueued, type Premove } from '../../board/premoves';
 import { createGame, type PlayerColor as Side } from '../../core/game/model';
-import { other, remaining, turn, type Match } from '../../online/match';
+import { other, turn, type Match } from '../../online/match';
 import type { useRoom } from '../../online/useRoom';
 import { BackgroundAnalyser } from '../../core/review/background';
 import { createEngine } from '../../engine';
@@ -20,26 +22,13 @@ type Room = ReturnType<typeof useRoom>;
 type Snapshot = NonNullable<Room['state']>;
 function Player({ snap, side }: { snap: Snapshot; side: Side }) {
   const s = snap.game;
-  const [, update] = useState(0);
   const active = s.result === '*' && turn(s) === side;
-  useEffect(() => {
-    if (!active || !s.base) return;
-    const timer = setInterval(() => update((n) => n + 1), 150);
-    return () => clearInterval(timer);
-  }, [active, s.base]);
-  const left = remaining(s, side, snap.now + Date.now() - snap.received);
-  const sec = Math.ceil(left / 1000);
+  const since = snap.received + s.since - snap.now;
   return (
     <div class="duel-player">
       <span class={'duel-pawn ' + side}>♟︎</span>
       <b>{s.names[side]}</b>
-      <time class={active ? 'running' : ''}>
-        {!s.base
-          ? '∞'
-          : left < 10000
-            ? (left / 1000).toFixed(1)
-            : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0')}
-      </time>
+      <ClockFace active={active} ms={s.clock[side]} since={since} base={s.base}/>
     </div>
   );
 }
@@ -159,7 +148,7 @@ function Round({ id, room, snap }: { id: string; room: Room; snap: Snapshot }) {
             <Icon name="back" />
           </a>
         }
-        right={<span class="duel-control">{s.base ? s.base / 60 + ' + ' + s.increment : '∞'}</span>}
+        right={<span class="duel-control">{controlLabel(s)}</span>}
       />
       <Player snap={snap} side={other(side)} />
       <ChessBoard state={state} plan={plan} onMove={move} />

@@ -44,6 +44,12 @@ export function validGame(g: unknown): g is SavedGame {
     (g.termination === undefined || typeof g.termination === 'string') &&
     (g.bot === undefined ||
       (record(g.bot) && typeof g.bot.id === 'string' && typeof g.bot.name === 'string' && Number.isFinite(g.bot.rating))) &&
+    (g.clock === undefined || (record(g.clock) && Number.isFinite(g.clock.since) &&
+      Number.isInteger(g.clock.base) && Number(g.clock.base) > 0 && Number(g.clock.base) <= 10800 &&
+      Number.isInteger(g.clock.increment) && Number(g.clock.increment) >= 0 && Number(g.clock.increment) <= 60 &&
+      Array.isArray(g.clock.history) && Array.isArray(g.moves) && g.clock.history.length === g.moves.length + 1 &&
+      g.clock.history.every(t => record(t) && Number.isFinite(t.white) && Number.isFinite(t.black) &&
+        Number(t.white) >= 0 && Number(t.black) >= 0))) &&
     legal(g.id, g.moves)
   );
 }

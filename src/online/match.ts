@@ -1,3 +1,4 @@
+import { flag } from '../core/game/clock';
 import { Chess, DEFAULT_POSITION } from 'chess.js';
 import { automaticEnding, type GameResult, type PlayerColor as Side } from '../core/game/model';
 
@@ -63,18 +64,8 @@ function finish(s: Match, result: GameResult, termination: string, now: number):
 }
 export function expire(s: Match, now: number) {
   if (waiting(s) || !s.base || s.result !== '*' || remaining(s, turn(s), now) > 0) return s;
-  const white = turn(s) === 'white';
-  const pieces = new Chess(s.fen)
-    .board()
-    .flat()
-    .filter((p) => p && p.color === (white ? 'b' : 'w') && p.type !== 'k');
-  const draw = !pieces.length || (pieces.length === 1 && ['b', 'n'].includes(pieces[0]!.type));
-  return finish(
-    s,
-    draw ? '1/2-1/2' : white ? '0-1' : '1-0',
-    draw ? 'Timeout vs insufficient material' : 'Timeout',
-    now,
-  );
+  const end = flag(new Chess(s.fen));
+  return finish(s, end.result, end.termination!, now);
 }
 export function apply(s: Match, side: Side, action: Record<string, unknown>, now: number): Match {
   const opp = other(side);

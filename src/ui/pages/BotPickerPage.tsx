@@ -1,3 +1,4 @@
+import { TimePicker } from '../components/Clock';
 import { playStart, prepareSounds } from '../boardSounds';
 import { useState } from 'preact/hooks';
 import { createGame, type PlayerColor } from '../../core/game/model';
@@ -22,6 +23,7 @@ const ratingLabel = (b: BotProfile) => (b.kind === 'engine' ? 'full engine' : `a
 export function BotPickerPage() {
   const [chosen, setChosen] = useState<BotProfile>(BOTS.find((b) => b.id === 'benny') ?? BOTS[0]);
   const [color, setColor] = useState<ColorChoice>('random');
+  const [control, choose] = useState({base:0, increment:0});
   const [busy, setBusy] = useState(false);
 
   async function play() {
@@ -32,6 +34,7 @@ export function BotPickerPage() {
     const me = myName() || 'Me';
     const name = botDisplayName(chosen);
     const game = createGame({
+      control: control,
       white: mine === 'white' ? me : name,
       black: mine === 'black' ? me : name,
       myColor: mine,
@@ -115,6 +118,7 @@ export function BotPickerPage() {
             ))}
           </div>
         </div>
+        <TimePicker value={control} choose={choose}/>
         <button class="btn primary large play-action" disabled={busy} onClick={play}>
           Play {botDisplayName(chosen)}
         </button>

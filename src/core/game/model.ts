@@ -1,10 +1,12 @@
 /** A saved game. Moves are stored in SAN so the PGN can always be rebuilt. */
+import { startClock, type Control, type Clock } from './clock';
 import { Chess } from 'chess.js';
 
 export type GameResult = '1-0' | '0-1' | '1/2-1/2' | '*';
 export type PlayerColor = 'white' | 'black';
 
 export interface SavedGame {
+  clock?: Clock;
   id: string;
   createdAt: number;
   updatedAt: number;
@@ -42,11 +44,13 @@ export function createGame(options: {
   white: string;
   black: string;
   myColor: PlayerColor | null;
+  control?: Control;
   now?: number;
   bot?: SavedGame['bot'];
 }): SavedGame {
   const now = options.now ?? Date.now();
   return {
+    ...(options.control?.base ? { clock: startClock(options.control, now) } : {}),
     id: newGameId(),
     createdAt: now,
     updatedAt: now,
@@ -80,6 +84,7 @@ export function toPgn(game: SavedGame): string {
     Black: game.black,
     Result: game.result,
   };
+  if (game.clock) headers.TimeControl = game.clock.base + '+' + game.clock.increment;
   if (game.termination) headers.Termination = game.termination;
   for (const [key, value] of Object.entries(headers)) chess.setHeader(key, value);
   return chess.pgn() + (game.moves.length === 0 ? ` ${game.result}` : '') + '\n';
