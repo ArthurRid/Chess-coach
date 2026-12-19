@@ -323,12 +323,12 @@ export function GamePage(props: { id: string }) {
   const botProfile = game.bot ? botById(game.bot.id) : undefined;
   const greeting = !game.finished && total < 2 ? botProfile?.hello : undefined;
   const line = viewing ? undefined : speech.line ?? greeting;
-  const speechBubble = botProfile && (speech.custom || line) && (
+  const speechBubble = botProfile && (!game.finished || speech.custom || line) && (
     <div class="bot-hello" aria-live="polite">
       {line && (
         <>
           <div class="bot-portrait" dangerouslySetInnerHTML={{ __html: botPortrait(botProfile.id) }} />
-          <div class="bubble">{line}</div>
+          <div class="bubble"><span class="speech-text">{line}</span></div>
         </>
       )}
     </div>
@@ -409,7 +409,7 @@ export function GamePage(props: { id: string }) {
   );
 
   return (
-    <div class="screen with-toolbar" onTouchEndCapture={prepareSounds} onMouseDownCapture={prepareSounds}>
+    <div class="screen with-toolbar live-game" onTouchEndCapture={prepareSounds} onMouseDownCapture={prepareSounds}>
       <NavBar
         left={
           <a class="icon-btn" href="#/" onClick={guardExit} aria-label="Close">
@@ -428,16 +428,7 @@ export function GamePage(props: { id: string }) {
           </button>
         }
       />
-      {failedBanner}
       {speechBubble}
-      {botError && (
-        <p class="notice warn pad">
-          {game.bot!.name} couldn't choose a move ({botError}).{' '}
-          <button class="text-btn" onClick={() => setBotRetry(botRetry + 1)}>
-            Try again
-          </button>
-        </p>
-      )}
       {playerRow(top)}
       <ChessBoard state={state} onMove={(f, t) => play(f, t)}
         plan={premoves && botTurn && game.myColor && !viewing && !sheet && !botError ? {
@@ -449,6 +440,15 @@ export function GamePage(props: { id: string }) {
           clear: () => updateQueue([]),
         } : undefined} />
       {playerRow(bottom)}
+      {failedBanner}
+      {botError && (
+        <p class="notice warn pad">
+          {game.bot!.name} couldn't choose a move ({botError}).{' '}
+          <button class="text-btn" onClick={() => setBotRetry(botRetry + 1)}>
+            Try again
+          </button>
+        </p>
+      )}
       <MoveStrip moves={game.moves} current={shownPly} onSelect={go} />
       {viewing ? (
         <div class="viewing">
