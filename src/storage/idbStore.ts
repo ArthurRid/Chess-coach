@@ -1,7 +1,8 @@
 /** GameStore backed by the browser's IndexedDB, which lives only on this device. */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { SavedGame } from '../core/game/model';
-import { BIN_DAYS, type Backup, type GameStore, type RestoreSummary } from './types';
+import { backupAnalysis, validGame } from './validation';
+import { BIN_DAYS, SaveConflict, isBackup, type Backup, type GameStore, type RestoreSummary } from './types';
 
 interface Schema extends DBSchema {
   games: { key: string; value: SavedGame; indexes: { updatedAt: number } };
@@ -29,9 +30,13 @@ export class IdbGameStore implements GameStore {
     return new IdbGameStore(db);
   }
 
+  async damaged(): Promise<unknown[]> {
+    return (await this.db.getAll('games')).filter((g) => !validGame(g));
+  }
+
   private async all(): Promise<SavedGame[]> {
     const games = await this.db.getAll('games');
-    return games.sort((a, b) => b.updatedAt - a.updatedAt);
+    return games.filter(validGame).sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   async list(): Promise<SavedGame[]> {
@@ -42,35 +47,56 @@ export class IdbGameStore implements GameStore {
     return (await this.all()).filter((g) => g.deletedAt !== undefined);
   }
 
-  get(id: string): Promise<SavedGame | undefined> {
-    return this.db.get('games', id);
+  async get(id: string): Promise<SavedGame | undefined> {
+    const row = await this.db.get('games', id);
+    return validGame(row) ? row : undefined;
   }
 
   async save(game: SavedGame): Promise<SavedGame> {
-    const stored: SavedGame = { ...game, moves: [...game.moves], updatedAt: Date.now(), revision: game.revision + 1 };
-    await this.db.put('games', stored);
+    const tx = this.db.transaction('games', 'readwrite');
+    const current = await tx.store.get(game.id);
+    if (
+      game.deletedAt !== undefined ||
+      (current ? current.deletedAt !== undefined || current.revision !== game.revision : game.revision !== 0)
+    )
+      throw new SaveConflict();
+    const stored = {
+      ...game,
+      moves: [...game.moves],
+      updatedAt: Math.max(Date.now(), (current?.updatedAt ?? 0) + 1),
+      revision: game.revision + 1,
+    };
+    await Promise.all([tx.store.put(stored), tx.done]);
     return stored;
   }
 
-  async moveToBin(id: string): Promise<void> {
-    const game = await this.get(id);
-    if (game) await this.db.put('games', { ...game, deletedAt: Date.now() });
+  private async changeBin(id: string, remove: boolean, revision?: number): Promise<void> {
+    const tx = this.db.transaction('games', 'readwrite');
+    const game = await tx.store.get(id);
+    if (!game || (game.deletedAt !== undefined) === remove) return;
+    if (revision !== undefined && game.revision !== revision) throw new SaveConflict();
+    game.revision++;
+    game.updatedAt = Math.max(Date.now(), game.updatedAt + 1);
+    if (remove) game.deletedAt = Date.now();
+    else delete game.deletedAt;
+    await Promise.all([tx.store.put(game), tx.done]);
   }
 
-  async restoreFromBin(id: string): Promise<void> {
-    const game = await this.get(id);
-    if (game) {
-      const { deletedAt: _removed, ...rest } = game;
-      await this.db.put('games', rest);
-    }
+  moveToBin(id: string, revision?: number) {
+    return this.changeBin(id, true, revision);
+  }
+
+  restoreFromBin(id: string) {
+    return this.changeBin(id, false);
   }
 
   async purgeBin(now = Date.now()): Promise<number> {
     let purged = 0;
-    for (const game of await this.listBin()) {
-      if (game.deletedAt !== undefined && now - game.deletedAt > BIN_DAYS * DAY_MS) {
-        const tx = this.db.transaction(['games', 'analyses'], 'readwrite');
-        await Promise.all([tx.objectStore('games').delete(game.id), tx.objectStore('analyses').delete(game.id), tx.done]);
+    for (const { id } of await this.listBin()) {
+      const tx = this.db.transaction(['games', 'analyses'], 'readwrite');
+      const game = await tx.objectStore('games').get(id);
+      if (game?.deletedAt !== undefined && now - game.deletedAt > BIN_DAYS * DAY_MS) {
+        await Promise.all([tx.objectStore('games').delete(id), tx.objectStore('analyses').delete(id), tx.done]);
         purged++;
       }
     }
@@ -78,7 +104,8 @@ export class IdbGameStore implements GameStore {
   }
 
   async getAnalysis(gameId: string): Promise<unknown | undefined> {
-    return (await this.db.get('analyses', gameId))?.analysis;
+    const value = (await this.db.get('analyses', gameId))?.analysis;
+    return backupAnalysis(gameId, value) ? value : undefined;
   }
 
   async saveAnalysis(gameId: string, analysis: unknown): Promise<void> {
@@ -86,36 +113,51 @@ export class IdbGameStore implements GameStore {
   }
 
   async exportBackup(): Promise<Backup> {
-    const analyses: Record<string, unknown> = {};
-    for (const row of await this.db.getAll('analyses')) analyses[row.gameId] = row.analysis;
-    return {
-      format: 'chess-coach-backup',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      games: await this.all(),
-      analyses,
-    };
+    const tx = this.db.transaction(['games', 'analyses']);
+    const [rows, reviews] = await Promise.all([tx.objectStore('games').getAll(), tx.objectStore('analyses').getAll()]);
+    const games = rows.filter(validGame);
+    const ids = new Set(games.map((g) => g.id));
+    const analyses = Object.fromEntries(
+      reviews.filter((r) => ids.has(r.gameId) && backupAnalysis(r.gameId, r.analysis)).map((r) => [r.gameId, r.analysis]),
+    );
+    return { format: 'chess-coach-backup', version: 1, exportedAt: new Date().toISOString(), games, analyses };
   }
 
   async importBackup(backup: Backup): Promise<RestoreSummary> {
-    const summary: RestoreSummary = { added: 0, updated: 0, unchanged: 0 };
-    for (const incoming of backup.games) {
-      const existing = await this.get(incoming.id);
-      if (!existing) {
-        await this.db.put('games', incoming);
-        summary.added++;
-      } else if (incoming.updatedAt > existing.updatedAt) {
-        await this.db.put('games', incoming);
-        summary.updated++;
-      } else {
-        summary.unchanged++;
+    if (!isBackup(backup)) throw new Error('Invalid game or review. No changes were made.');
+    const summary = { added: 0, updated: 0, unchanged: 0 };
+    const tx = this.db.transaction(['games', 'analyses'], 'readwrite');
+    const games = tx.objectStore('games');
+    const reviews = tx.objectStore('analyses');
+    try {
+      for (const incoming of backup.games) {
+        const id = incoming.id;
+        const existing = await games.get(id);
+        const replace = !existing || incoming.updatedAt > existing.updatedAt;
+        if (replace) {
+          const revision = existing ? Math.max(incoming.revision, existing.revision + 1) : incoming.revision;
+          await games.put({ ...incoming, revision });
+          if (existing) summary.updated++;
+          else summary.added++;
+        } else summary.unchanged++;
+        const review = Object.hasOwn(backup.analyses, id) ? backup.analyses[id] : undefined;
+        const sameMoves = existing && JSON.stringify(existing.moves) === JSON.stringify(incoming.moves);
+        if (review !== undefined && (replace || (sameMoves && !(await reviews.get(id))))) {
+          await reviews.put({ gameId: id, analysis: review });
+        } else if (replace && !sameMoves) await reviews.delete(id);
       }
-      const analysis = backup.analyses?.[incoming.id];
-      if (analysis !== undefined && !(await this.getAnalysis(incoming.id))) {
-        await this.saveAnalysis(incoming.id, analysis);
+      await tx.done;
+      return summary;
+    } catch (error) {
+      // Synchronous clone errors do not automatically abort an IndexedDB transaction.
+      try {
+        tx.abort();
+      } catch {
+        /* already aborted */
       }
+      await tx.done.catch(() => undefined);
+      throw error;
     }
-    return summary;
   }
 }
 

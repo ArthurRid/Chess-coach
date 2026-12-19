@@ -1,3 +1,5 @@
+import { Recording } from '../../storage/recording';
+import { SaveConflict, readReview } from '../../storage/types';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
@@ -14,12 +16,12 @@ import { analyseDuringGame, getStore } from '../store';
 import { createEngine } from '../../engine';
 import { BackgroundAnalyser } from '../../core/review/background';
 import { dayLabel, savedReview, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
-import { isComplete, type StoredAnalysis } from '../../core/review/analysis';
+import { isComplete } from '../../core/review/analysis';
 import { botById } from '../../bots/profiles';
 import { getBotPlayer } from '../../bots/player';
 import { botPortrait } from '../../bots/portraits';
 
-type SaveState = 'saved' | 'saving' | 'failed';
+type SaveState = 'saved' | 'saving' | 'failed' | 'conflict';
 
 const START: Record<string, number> = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -53,6 +55,7 @@ function captured(fen: string) {
 export function GamePage(props: { id: string }) {
   const [game, setGame] = useState<SavedGame | null | undefined>(undefined);
   const [analysed, setAnalysed] = useState(false);
+  const writer = useRef<Recording | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   /** Ply being viewed, or null for the current position. */
@@ -64,10 +67,11 @@ export function GamePage(props: { id: string }) {
     void (async () => {
       const store = await getStore();
       const g = await store.get(props.id);
+      if (g) writer.current = new Recording(g, next => store.save(next));
       setGame(g ?? null);
       if (g?.myColor === 'black') setOrientation('black');
       if (g) {
-        const a = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
+        const a = await readReview(store, g.id);
         setAnalysed(!!savedReview(a, g.moves) && isComplete(a!));
       }
     })();
@@ -83,16 +87,16 @@ export function GamePage(props: { id: string }) {
   useEffect(() => () => analyser.current?.close(), []);
   const movesKey = game ? `${game.moves.join(' ')}${game.finished ? ' #' : ''}` : '';
   useEffect(() => {
-    if (!game || !wasLive.current || game.moves.length === 0 || !analyseDuringGame()) return;
+    if (saveState !== 'saved' || !game || !wasLive.current || game.moves.length === 0 || !analyseDuringGame()) return;
     analyser.current ??= new BackgroundAnalyser({
       createEngine: () => createEngine(),
-      load: async () => (await (await getStore()).getAnalysis(game.id)) as StoredAnalysis | undefined,
+      load: async () => readReview(await getStore(), game.id),
       save: async (a) => (await getStore()).saveAnalysis(game.id, a),
       onComplete: () => setAnalysed(true),
       onError: () => undefined, // the review screen analyses again if needed
     });
     analyser.current.update(game.moves, game.finished);
-  }, [movesKey]);
+  }, [movesKey, saveState]);
 
   // Bot games: when it is the bot's turn, it chooses a move, "thinks" for a natural moment, then plays.
   const [botThinking, setBotThinking] = useState(false);
@@ -101,7 +105,7 @@ export function GamePage(props: { id: string }) {
   const gameRef = useRef(game);
   gameRef.current = game;
   const persistRef = useRef<(next: SavedGame) => Promise<void>>(async () => undefined);
-  const botTurn = !!game?.bot && !game.finished && game.myColor !== null && (game.moves.length % 2 === 0 ? 'white' : 'black') !== game.myColor;
+  const botTurn = saveState === 'saved' && !!game?.bot && !game.finished && game.myColor !== null && (game.moves.length % 2 === 0 ? 'white' : 'black') !== game.myColor;
   useEffect(() => {
     if (!game || !botTurn) return;
     let cancelled = false;
@@ -152,11 +156,11 @@ export function GamePage(props: { id: string }) {
     setGame(next);
     setSaveState('saving');
     try {
-      const stored = await (await getStore()).save(next);
+      const stored = await writer.current!.write(next);
       setGame(stored);
       setSaveState('saved');
-    } catch {
-      setSaveState('failed');
+    } catch (error) {
+      setSaveState(error instanceof SaveConflict ? 'conflict' : 'failed');
     }
   }
 
@@ -203,7 +207,12 @@ export function GamePage(props: { id: string }) {
 
   async function moveToBin() {
     if (!confirm('Move this game to the bin? You can restore it for 30 days.')) return;
-    await (await getStore()).moveToBin(game!.id);
+    try {
+      await (await getStore()).moveToBin(game!.id, game!.revision);
+    } catch {
+      alert('Could not move this game. Reopen it to check the latest moves.');
+      return;
+    }
     window.location.hash = '#/games';
   }
 
@@ -211,8 +220,12 @@ export function GamePage(props: { id: string }) {
   const shownPly = viewPly ?? total;
   const viewing = viewPly !== null && viewPly < total;
   const shown = viewing ? replay({ moves: game.moves.slice(0, shownPly) }) : chess;
-  const state = boardStateFor(shown, orientation, !viewing && !game.finished && !botTurn);
+  const state = boardStateFor(shown, orientation, saveState === 'saved' && !viewing && !game.finished && !botTurn);
   const go = (ply: number) => setViewPly(ply >= total ? null : Math.max(0, ply));
+
+  function guardExit(e: Event) {
+    if (saveState === 'saving' || (saveState !== 'saved' && !confirm('These moves have not been saved. Leave anyway?'))) e.preventDefault();
+  }
 
   const saveText =
     saveState === 'saved' ? (
@@ -225,8 +238,25 @@ export function GamePage(props: { id: string }) {
       <span class="not-saved">Not saved</span>
     );
 
-  const failedBanner = saveState === 'failed' && (
-    <p class="notice warn pad">The last move could not be saved. Don't close the app: open ⋯ and export the PGN now so nothing is lost.</p>
+  async function saveCopy() {
+    setSaveState('saving');
+    try {
+      const copy = await writer.current!.saveCopy();
+      window.location.replace('#/game/' + copy.id);
+    } catch { setSaveState('conflict'); }
+  }
+
+  const failedBanner = (saveState === 'failed' || saveState === 'conflict') && (
+    <div class="notice warn pad" role="alert">
+      {saveState === 'conflict'
+        ? 'This game changed elsewhere. Save these moves separately to keep both versions.'
+        : 'Moves not saved. Retry or export before leaving.'}
+      <div>
+        {saveState === 'failed' && <button class="text-btn" onClick={() => persist(game)}>Retry save</button>}
+        <button class="text-btn" onClick={saveCopy}>Save a copy</button>
+        <button class="text-btn" onClick={exportPgn}>Export PGN</button>
+      </div>
+    </div>
   );
 
   const moreSheet = sheet === 'more' && (
@@ -241,7 +271,7 @@ export function GamePage(props: { id: string }) {
         <button class="btn" onClick={exportPgn}>
           <Icon name="share" size={18} /> Export PGN
         </button>
-        <button class="btn danger" onClick={moveToBin}>
+        <button class="btn danger" disabled={saveState !== 'saved'} onClick={moveToBin}>
           Move to bin
         </button>
         <button class="btn" onClick={() => setSheet(null)}>
@@ -260,7 +290,7 @@ export function GamePage(props: { id: string }) {
       <div class="screen with-toolbar">
         <NavBar
           left={
-            <a class="icon-btn brass" href="#/games">
+            <a class="icon-btn brass" href="#/games" onClick={guardExit}>
               <Icon name="back" size={22} stroke={2.2} />
               Games
             </a>
@@ -297,7 +327,7 @@ export function GamePage(props: { id: string }) {
             <button class="text-btn" onClick={exportPgn}>
               <Icon name="share" size={20} /> Export PGN
             </button>
-            {total > 0 && (
+            {total > 0 && saveState === 'saved' && (
               <a class="btn primary" href={`#/review/${game.id}`}>
                 {analysed ? 'Open review' : 'Analyse game'}
               </a>
@@ -329,7 +359,7 @@ export function GamePage(props: { id: string }) {
     <div class="screen with-toolbar">
       <NavBar
         left={
-          <a class="icon-btn" href="#/" aria-label="Close">
+          <a class="icon-btn" href="#/" onClick={guardExit} aria-label="Close">
             <Icon name="close" size={22} />
           </a>
         }
@@ -340,7 +370,7 @@ export function GamePage(props: { id: string }) {
           </>
         }
         right={
-          <button class="icon-btn brass" onClick={() => setSheet('finish')}>
+          <button class="icon-btn brass" disabled={saveState !== 'saved'} onClick={() => setSheet('finish')}>
             Finish
           </button>
         }
@@ -377,7 +407,7 @@ export function GamePage(props: { id: string }) {
 
       <div class="toolbar">
         <div class="inner">
-          <button class="tool" disabled={total === 0 || viewing || botThinking} onClick={undo}>
+          <button class="tool" disabled={saveState !== 'saved' || total === 0 || viewing || botThinking} onClick={undo}>
             <Icon name="undo" size={22} />
             <span>Undo</span>
           </button>

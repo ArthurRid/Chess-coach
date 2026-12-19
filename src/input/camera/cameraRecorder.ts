@@ -283,6 +283,7 @@ export class CameraRecorder {
   private readonly small = document.createElement('canvas');
   private timer: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
+  private pending: Promise<void> = Promise.resolve();
   private stopped = false;
   private unsureSince = -1;
   private beeped = false;
@@ -328,7 +329,9 @@ export class CameraRecorder {
     const tick = () => {
       if (this.stopped) return;
       this.timer = setTimeout(tick, 1000 / FPS);
-      if (!this.busy) void this.step();
+      if (!this.busy) this.pending = this.step().catch(() => {
+        if (!this.stopped) this.setStatus({ kind: 'stuck', squares: [] });
+      });
     };
     tick();
   }
@@ -336,6 +339,12 @@ export class CameraRecorder {
   stop(): void {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
+  }
+
+  /** Finish a frame already being read before the UI flushes the last move. */
+  async drain(): Promise<void> {
+    this.stop();
+    await this.pending;
   }
 
   private setStatus(s: RecorderStatus) {

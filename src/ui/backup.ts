@@ -21,7 +21,7 @@ export async function restoreBackup(): Promise<string | null> {
   if (!text) return null;
   try {
     const data = JSON.parse(text);
-    if (!isBackup(data)) throw new Error('This file is not a Chess Coach backup.');
+    if (!isBackup(data)) throw new Error('Invalid backup or damaged game data. No changes were made.');
     const s = await (await getStore()).importBackup(data);
     return `Restored: ${s.added} new, ${s.updated} updated, ${s.unchanged} already up to date. Nothing was deleted.`;
   } catch (e) {

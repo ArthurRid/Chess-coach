@@ -1,3 +1,4 @@
+import { Recovery } from '../components/Recovery';
 import { useEffect, useState } from 'preact/hooks';
 import { backupAll, importPgn, needsBackup, restoreBackup } from '../backup';
 import { Icon } from '../components/Icon';
@@ -40,6 +41,7 @@ export function MorePage() {
         <h1 class="large-title">More</h1>
       </div>
       <div class="pad">
+        <Recovery />
         <div class="section-head">
           <h2>Backup</h2>
         </div>

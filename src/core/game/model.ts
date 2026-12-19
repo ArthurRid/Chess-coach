@@ -109,6 +109,9 @@ export function parsePgnFile(text: string, now = Date.now()): { games: SavedGame
       const chess = new Chess();
       chess.loadPgn(chunk);
       const h = chess.getHeaders();
+      if ((h.FEN && h.FEN !== new Chess().fen()) || (h.SetUp === '1' && !h.FEN)) {
+        throw new Error('Custom starting positions are not supported. Keep the original PGN.');
+      }
       const game = createGame({ white: h.White ?? 'White', black: h.Black ?? 'Black', myColor: null, now: now + index });
       game.moves = chess.history();
       game.date = h.Date ?? game.date;

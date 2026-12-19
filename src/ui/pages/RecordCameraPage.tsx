@@ -1,3 +1,6 @@
+import { Recording } from '../../storage/recording';
+import { SaveConflict, readReview } from '../../storage/types';
+import { exportMoves } from '../components/Recovery';
 /**
  * "Record with camera": the phone stands in one spot and records the game by
  * itself. During the game the screen shows only the move number and the last
@@ -15,7 +18,6 @@ import { Icon } from '../components/Icon';
 import { analyseDuringGame, getStore } from '../store';
 import { createEngine } from '../../engine';
 import { BackgroundAnalyser } from '../../core/review/background';
-import type { StoredAnalysis } from '../../core/review/analysis';
 import { keepScreenAwake } from '../wakeLock';
 
 const PHOTOS_KEY = 'chess-coach.camera.savePhotos';
@@ -103,10 +105,14 @@ export function RecordCameraPage({ id }: { id: string }) {
   const photosRef = useRef(photos);
   photosRef.current = photos;
   const gameRef = useRef<SavedGame | null>(null);
-  const saving = useRef(Promise.resolve());
+  const writer = useRef<Recording | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [saveError, setSaveError] = useState('');
   // Quiet analysis during the game, as when moves are tapped in, so the review is ready soon after
   // the game. Nothing is shown here. The engine runs in its own thread, next to the camera's.
   const analyser = useRef<BackgroundAnalyser | null>(null);
+  const closed = useRef(false);
 
   useEffect(() => {
     void getStore()
@@ -114,6 +120,11 @@ export function RecordCameraPage({ id }: { id: string }) {
       .then((g) => {
         if (!g) setError('This game was not found.');
         else {
+          if (g.finished || g.moves.length || g.deletedAt !== undefined) {
+            window.location.replace('#/game/' + g.id);
+            return;
+          }
+          writer.current = new Recording(g, async next => (await getStore()).save(next));
           gameRef.current = g;
           setGame(g);
           setMoves(g.moves);
@@ -142,7 +153,7 @@ export function RecordCameraPage({ id }: { id: string }) {
       });
       stream.current = s;
       const v = video.current;
-      if (!v) return false;
+      if (!v) { s.getTracks().forEach(t => t.stop()); return false; }
       v.srcObject = s;
       await new Promise<void>((resolve) => {
         if (v.readyState >= 1) resolve();
@@ -166,6 +177,7 @@ export function RecordCameraPage({ id }: { id: string }) {
   useEffect(() => {
     void openCamera('environment');
     return () => {
+      closed.current = true;
       recorder.current?.stop();
       analyser.current?.close();
       release.current?.();
@@ -199,21 +211,19 @@ export function RecordCameraPage({ id }: { id: string }) {
     }
   }
 
-  /** Saves the move list straight away; saves run one after another so none is lost. */
   function saveMoves(list: string[]) {
-    const g = gameRef.current;
-    if (!g) return;
-    const next = { ...g, moves: [...list] };
-    gameRef.current = next;
-    setMoves(next.moves);
-    saving.current = saving.current.then(async () => {
-      try {
-        const stored = await (await getStore()).save(gameRef.current!);
-        gameRef.current = { ...stored, moves: gameRef.current!.moves };
-        analyse(stored.moves);
-      } catch {
-        setNote('Could not save the last move. Keep the app open; it will try again with the next move.');
-      }
+    const w = writer.current!;
+    const task = w.moves(list);
+    const current = w.latest;
+    gameRef.current = current;
+    setMoves(current.moves);
+    void task.then(stored => {
+      if (w.latest !== stored) return;
+      gameRef.current = stored;
+      setSaveError('');
+      if (!closed.current) analyse(stored.moves);
+    }, () => {
+      if (w.latest === current) setSaveError('Moves not saved. Stop to retry or export a PGN.');
     });
   }
 
@@ -222,7 +232,7 @@ export function RecordCameraPage({ id }: { id: string }) {
     if (!g || list.length === 0 || !analyseDuringGame()) return;
     analyser.current ??= new BackgroundAnalyser({
       createEngine: () => createEngine(),
-      load: async () => (await (await getStore()).getAnalysis(g.id)) as StoredAnalysis | undefined,
+      load: async () => readReview(await getStore(), g.id),
       save: async (a) => (await getStore()).saveAnalysis(g.id, a),
       onError: () => undefined, // the review screen analyses again if needed
     });
@@ -385,13 +395,23 @@ export function RecordCameraPage({ id }: { id: string }) {
     setNote('Last move removed. Put the pieces back to match, or the camera will see the move again.');
   }
 
-  async function finish() {
-    recorder.current?.stop();
-    await saving.current;
-    // The game screen carries on with the analysis.
-    analyser.current?.close();
-    release.current?.();
-    window.location.hash = `#/game/${id}`;
+  async function finish(copy = false) {
+    if (stopping) return;
+    setStopping(true);
+    setPaused(true);
+    try {
+      await recorder.current?.drain();
+      const saved = copy ? await writer.current!.saveCopy() : await writer.current!.finish();
+      window.location.replace('#/game/' + saved.id);
+    } catch (e) {
+      setSaveError(e instanceof SaveConflict
+        ? 'This game changed elsewhere. Save a copy to keep both versions.'
+        : 'Could not finish saving. Retry or export these moves before leaving.');
+    } finally {
+      analyser.current?.close();
+      release.current?.();
+      setStopping(false);
+    }
   }
 
   function togglePhotos() {
@@ -594,7 +614,7 @@ export function RecordCameraPage({ id }: { id: string }) {
         <div class="rec-head">
           <div class="rec-state">
             <span class={`rec-led${trouble ? ' bad' : recording ? '' : ' idle'}`} />
-            {recording ? (trouble ? 'Waiting' : 'Recording') : 'Set up'}
+            {paused ? 'Stopped' : recording ? (trouble ? 'Waiting' : 'Recording') : 'Set up'}
             {recording && <span class="rec-clock">· {clock}</span>}
           </div>
           <button class="rec-close" onClick={() => (recording ? void finish() : (window.location.hash = `#/game/${id}`))} aria-label="Close">
@@ -602,6 +622,11 @@ export function RecordCameraPage({ id }: { id: string }) {
           </button>
         </div>
 
+        {saveError && <div role="alert" class="notice warn">
+          {saveError}
+          <div><button class="text-btn" onClick={() => exportMoves(writer.current!.latest)}>Export PGN</button>
+          {paused && <button class="text-btn" disabled={stopping} onClick={() => finish(true)}>Save a copy</button>}</div>
+        </div>}
         {error && <p class="notice warn">{error}</p>}
 
         {phase === 'check' && check && setupPanel(check)}
@@ -663,11 +688,11 @@ export function RecordCameraPage({ id }: { id: string }) {
         <div class="rec-actions">
           {recording ? (
             <>
-              <button class="btn" onClick={undoLast} disabled={moves.length === 0}>
+              <button class="btn" onClick={undoLast} disabled={paused || moves.length === 0}>
                 <Icon name="undo" size={18} /> Undo
               </button>
-              <button class="btn primary" onClick={() => void finish()}>
-                Stop
+              <button class="btn primary" disabled={stopping} onClick={() => void finish()}>
+                {stopping ? 'Saving…' : paused ? 'Retry save' : 'Stop'}
               </button>
             </>
           ) : phase === 'check' ? (

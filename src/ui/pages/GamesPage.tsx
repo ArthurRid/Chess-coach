@@ -1,3 +1,4 @@
+import { Recovery } from '../components/Recovery';
 import { useEffect, useState } from 'preact/hooks';
 import { GameRow } from '../components/GameRow';
 import { Icon } from '../components/Icon';
@@ -21,6 +22,7 @@ export function GamesPage() {
       </div>
       <p class="subtitle">Saved on this phone only. Each move is saved the moment you make it.</p>
       <div class="pad" style={{ marginTop: '12px' }}>
+        <Recovery />
         {all === null && <p class="muted">Loading…</p>}
         {all?.length === 0 && (
           <div class="empty-state">

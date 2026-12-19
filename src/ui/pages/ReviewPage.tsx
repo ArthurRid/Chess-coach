@@ -1,3 +1,4 @@
+import { readReview } from '../../storage/types';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
@@ -38,7 +39,7 @@ export function ReviewPage(props: { id: string; startPly?: number }) {
       const g = await store.get(props.id);
       setGame(g ?? null);
       if (g) {
-        const stored = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
+        const stored = await readReview(store, g.id);
         // Kept even if the moves changed: the analysis reuses every position before the change.
         if (stored) setAnalysis(stored);
       }

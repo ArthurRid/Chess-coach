@@ -1,3 +1,4 @@
+import { Recovery } from '../components/Recovery';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
@@ -121,6 +122,7 @@ export function HomePage() {
       </div>
 
       <div class="pad">
+        <Recovery />
         {all && <HomeScreenTip hasGames={all.length > 0} />}
         {next && (
           <div class={`upnext${next.board ? '' : ' no-thumb'}`}>

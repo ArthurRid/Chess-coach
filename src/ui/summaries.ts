@@ -8,7 +8,7 @@ import type { SavedGame } from '../core/game/model';
 import type { Color } from '../core/lichess/score';
 import { isComplete, isUsable, type StoredAnalysis } from '../core/review/analysis';
 import { buildReport, type GameReport, type MoveReview } from '../core/review/report';
-import type { GameStore } from '../storage/types';
+import { readReview, type GameStore } from '../storage/types';
 
 import { ENGINE_IDS } from '../engine';
 
@@ -81,7 +81,7 @@ export async function loadSummaries(store: GameStore): Promise<GameSummary[]> {
   const games = await store.list();
   return Promise.all(
     games.map(async (g) => {
-      const stored = (await store.getAnalysis(g.id)) as StoredAnalysis | undefined;
+      const stored = await readReview(store, g.id);
       return summarise(g, savedReview(stored, g.moves));
     }),
   );
