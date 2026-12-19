@@ -1,3 +1,4 @@
+import { playEnd, playMove, prepareSounds, soundsEnabled, setSoundsEnabled } from '../boardSounds';
 import { Recording } from '../../storage/recording';
 import { SaveConflict, readReview } from '../../storage/types';
 import type { ComponentChildren } from 'preact';
@@ -55,6 +56,7 @@ function captured(fen: string) {
 
 export function GamePage(props: { id: string }) {
   const [game, setGame] = useState<SavedGame | null | undefined>(undefined);
+  const [sound, setSound] = useState(soundsEnabled);
   const [analysed, setAnalysed] = useState(false);
   const writer = useRef<Recording | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
@@ -129,6 +131,7 @@ export function GamePage(props: { id: string }) {
         const next: SavedGame = { ...now, moves: [...now.moves, played.san] };
         const end = automaticEnding(board);
         if (end) Object.assign(next, { finished: true, result: end.result, termination: end.termination });
+        playMove(played.san, played.color === 'w' ? 'white' : 'black', !!end);
         if (!end) speech.onMove(board, played);
         await persistRef.current(next);
       } catch (e) {
@@ -180,6 +183,7 @@ export function GamePage(props: { id: string }) {
     const next: SavedGame = { ...game!, moves: [...game!.moves, move.san] };
     const end = automaticEnding(board);
     if (end) Object.assign(next, { finished: true, result: end.result, termination: end.termination });
+    playMove(move.san, move.color === 'w' ? 'white' : 'black', !!end);
     if (!end) speech.onMove(board, move);
     setPromotion(null);
     void persist(next);
@@ -201,6 +205,7 @@ export function GamePage(props: { id: string }) {
   function finish(result: GameResult, termination: string) {
     setSheet(null);
     setViewPly(null);
+    playEnd();
     void persist({ ...game!, finished: true, result, termination });
   }
 
@@ -225,7 +230,10 @@ export function GamePage(props: { id: string }) {
   const viewing = viewPly !== null && viewPly < total;
   const shown = viewing ? replay({ moves: game.moves.slice(0, shownPly) }) : chess;
   const state = boardStateFor(shown, orientation, saveState === 'saved' && !viewing && !game.finished && !botTurn);
-  const go = (ply: number) => setViewPly(ply >= total ? null : Math.max(0, ply));
+  const go = (ply: number) => {
+    if (ply > 0 && ply <= total && ply !== shownPly) playMove(game.moves[ply - 1], ply % 2 ? 'white' : 'black');
+    setViewPly(ply >= total ? null : Math.max(0, ply));
+  };
 
   function guardExit(e: Event) {
     if (saveState === 'saving' || (saveState !== 'saved' && !confirm('These moves have not been saved. Leave anyway?'))) e.preventDefault();
@@ -272,6 +280,10 @@ export function GamePage(props: { id: string }) {
         {game.date.replace(/\./g, '-')} · {total} half-moves
       </p>
       <div class="stack">
+        <button class="btn" aria-pressed={sound} onClick={() => {
+          setSoundsEnabled(!sound);
+          setSound(!sound);
+        }}>Board sounds {sound ? 'on' : 'off'}</button>
         <button class="btn" onClick={exportPgn}>
           <Icon name="share" size={18} /> Export PGN
         </button>
@@ -305,7 +317,7 @@ export function GamePage(props: { id: string }) {
       .filter(Boolean)
       .join(' · ');
     return (
-      <div class="screen with-toolbar">
+      <div class="screen with-toolbar" onTouchEndCapture={prepareSounds} onMouseDownCapture={prepareSounds}>
         <NavBar
           left={
             <a class="icon-btn brass" href="#/games" onClick={guardExit}>
@@ -374,7 +386,7 @@ export function GamePage(props: { id: string }) {
   );
 
   return (
-    <div class="screen with-toolbar">
+    <div class="screen with-toolbar" onTouchEndCapture={prepareSounds} onMouseDownCapture={prepareSounds}>
       <NavBar
         left={
           <a class="icon-btn" href="#/" onClick={guardExit} aria-label="Close">

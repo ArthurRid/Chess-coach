@@ -1,3 +1,4 @@
+import { soundsEnabled, setSoundsEnabled } from '../boardSounds';
 import { Recovery } from '../components/Recovery';
 import { useEffect, useState } from 'preact/hooks';
 import { backupAll, importPgn, needsBackup, restoreBackup } from '../backup';
@@ -6,6 +7,7 @@ import { TabBar } from '../components/TabBar';
 import { getStore, lastBackupAt } from '../store';
 
 export function MorePage() {
+  const [sound, setSound] = useState(soundsEnabled);
   const [count, setCount] = useState(0);
   const [binCount, setBinCount] = useState(0);
   const [message, setMessage] = useState('');
@@ -42,6 +44,14 @@ export function MorePage() {
       </div>
       <div class="pad">
         <Recovery />
+        <div class="section-head"><h2>Board</h2></div>
+        <button class="row" role="switch" aria-label="Board sounds" aria-checked={sound} onClick={() => {
+          setSoundsEnabled(!sound);
+          setSound(!sound);
+        }}>
+          <span class="main"><span class="t">Board sounds</span></span>
+          <span>{sound ? 'On' : 'Off'}</span>
+        </button>
         <div class="section-head">
           <h2>Backup</h2>
         </div>

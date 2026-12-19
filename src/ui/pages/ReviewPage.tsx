@@ -1,3 +1,4 @@
+import { playMove } from '../boardSounds';
 import { readReview } from '../../storage/types';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -323,7 +324,11 @@ function Report(props: { game: SavedGame; analysis: StoredAnalysis; startPly?: n
   const classes = useMemo(() => report.moves.map((m) => classOf(m, bookPlies)), [report, bookPlies]);
 
   if (ply !== null)
-    return <MoveScreen game={game} report={report} classes={classes} opening={opening} ply={ply} onPly={setPly} onClose={() => setPly(null)} />;
+    return <MoveScreen game={game} report={report} classes={classes} opening={opening} ply={ply} onPly={(next) => {
+      const m = report.moves[next - 1];
+      if (m && next !== ply) playMove(m.san, m.color);
+      setPly(next);
+    }} onClose={() => setPly(null)} />;
 
   const me: Color = game.myColor ?? 'white';
   const them: Color = me === 'white' ? 'black' : 'white';
@@ -636,6 +641,7 @@ function MoveScreen(props: {
     }
     setPromoting(null);
     const played = c.move({ from, to, promotion });
+    playMove(played.san, move.color);
     const uci = played.from + played.to + (played.promotion ?? '');
     const token = ++tryToken.current;
     setTried({ san: played.san, uci, fen: c.fen(), kind: null, card: { title: `Checking ${played.san}…`, text: 'The engine is looking at this move.' } });

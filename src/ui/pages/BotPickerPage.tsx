@@ -1,3 +1,4 @@
+import { playStart, prepareSounds } from '../boardSounds';
 import { useState } from 'preact/hooks';
 import { createGame, type PlayerColor } from '../../core/game/model';
 import { BOTS } from '../../bots/profiles';
@@ -25,6 +26,7 @@ export function BotPickerPage() {
 
   async function play() {
     if (busy) return;
+    prepareSounds();
     setBusy(true);
     const mine: PlayerColor = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
     const me = myName() || 'Me';
@@ -36,6 +38,7 @@ export function BotPickerPage() {
       bot: { id: chosen.id, name, rating: chosen.rating },
     });
     const saved = await (await getStore()).save(game);
+    playStart();
     window.location.hash = `#/game/${saved.id}`;
   }
 

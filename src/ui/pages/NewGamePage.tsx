@@ -1,3 +1,4 @@
+import { playStart, prepareSounds } from '../boardSounds';
 import { useRef, useState } from 'preact/hooks';
 import { createGame, type PlayerColor } from '../../core/game/model';
 import { Icon } from '../components/Icon';
@@ -39,6 +40,7 @@ export function NewGamePage() {
       window.location.hash = '#/bots';
       return;
     }
+    if (mode.icon === 'board') prepareSounds();
     setBusy(true);
     const myLabel = me.trim() || 'Me';
     setMyName(myLabel);
@@ -49,6 +51,7 @@ export function NewGamePage() {
       myColor: color,
     });
     const saved = await (await getStore()).save(game);
+    if (mode.icon === 'board') playStart();
     window.location.hash = mode.icon === 'camera' ? `#/record/${saved.id}` : `#/game/${saved.id}`;
   }
 
