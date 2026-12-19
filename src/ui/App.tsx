@@ -1,3 +1,4 @@
+import { FriendPage } from './pages/FriendPage';
 import { useRoute } from './router';
 import { HomePage } from './pages/HomePage';
 import { GamesPage } from './pages/GamesPage';
@@ -17,6 +18,8 @@ import { LabelVideoPage } from './pages/LabelVideoPage';
 function pageFor(route: string) {
   const [, section, id, extra] = route.split('/');
   switch (section) {
+    case 'friend':
+      return <FriendPage key={id || 'setup'} id={id} />;
     case 'games':
       return <GamesPage />;
     case 'new':

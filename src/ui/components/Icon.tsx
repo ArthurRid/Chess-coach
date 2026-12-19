@@ -1,5 +1,6 @@
 /** Line icons drawn for Chess Coach (24 x 24 grid, round caps). */
 const PATHS = {
+  friends: <><circle cx="9" cy="8" r="3.5" /><path d="M2 20a7 7 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 7m2 2q4 1 4 6" /></>,
   board: (
     <>
       <rect x="3" y="3" width="18" height="18" rx="3" />

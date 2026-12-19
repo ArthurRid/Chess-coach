@@ -26,8 +26,7 @@ export function AboutPage() {
         <a href="https://github.com/ArthurRid/chess-coach">GitHub</a>.
       </p>
       <p>
-        <strong>Privacy:</strong> your games, PGNs and settings are stored only on this device. There are no accounts,
-        no analytics and no tracking. Nothing is sent anywhere unless you export or share it yourself.
+        <strong>Privacy:</strong> Offline games and settings stay on this device. Private matches send names, moves and clocks to the room server. Unused invitations expire after 15 minutes. Rooms expire after 24 hours of inactivity.
       </p>
       <h2>Built with</h2>
       <ul class="credits">

@@ -20,7 +20,7 @@ export function GamesPage() {
           <Icon name="plus" size={26} stroke={2.1} />
         </a>
       </div>
-      <p class="subtitle">Saved on this phone only. Each move is saved the moment you make it.</p>
+      <p class="subtitle">Saved on this device. Private matches appear here when they finish.</p>
       <div class="pad" style={{ marginTop: '12px' }}>
         <Recovery />
         {all === null && <p class="muted">Loading…</p>}

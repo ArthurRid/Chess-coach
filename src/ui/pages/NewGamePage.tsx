@@ -1,3 +1,4 @@
+import { endpoint } from '../../online/useRoom';
 import { playStart, prepareSounds } from '../boardSounds';
 import { useRef, useState } from 'preact/hooks';
 import { createGame, type PlayerColor } from '../../core/game/model';
@@ -10,6 +11,7 @@ const MODES = [
   { icon: 'board', title: 'Play on screen', hint: 'Tap the moves for both players.' },
   { icon: 'camera', title: 'Record with camera', hint: 'Capture moves on a physical board.' },
   { icon: 'bot', title: 'Play a bot', hint: 'Choose an opponent and your colour.' },
+  { icon: 'friends', title: 'Play a friend', hint: 'Share a private link to play online.' },
 ] as const;
 
 const SIDES: Array<[PlayerColor | null, string]> = [
@@ -86,9 +88,10 @@ export function NewGamePage() {
             <Icon name="chevron" size={20} />
           </button>
           <div id="play-modes" hidden={!expanded}>
-            {MODES.map((item) => (
+            {MODES.filter((item) => item.icon !== 'friends' || endpoint).map((item) => (
               <button key={item.icon} type="button" aria-pressed={mode === item}
                 onClick={() => {
+                  if (item.icon === 'friends') { window.location.hash = '#/friend'; return; }
                   setMode(item);
                   closePicker();
                 }}>

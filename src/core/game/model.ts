@@ -74,7 +74,7 @@ export function toPgn(game: SavedGame): string {
   const chess = replay(game);
   const headers: Record<string, string> = {
     Event: game.event,
-    Site: game.bot ? 'Chess Coach' : 'Over the board',
+    Site: game.bot || game.event === 'Private online game' ? 'Chess Coach' : 'Over the board',
     Date: game.date,
     White: game.white,
     Black: game.black,

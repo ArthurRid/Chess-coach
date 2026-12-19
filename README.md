@@ -2,7 +2,7 @@
 
 A free chess training companion for iPhone. Record the games you play on a real board, then get a coaching-style review afterwards: best moves, inaccuracies, mistakes and blunders, turning points, accuracy, and plain-language explanations of *why*.
 
-Everything runs in Safari on the phone. There is no server, no account and no paid AI, and your games never leave the device unless you export them.
+Offline play and analysis run locally in Safari. Play a friend is optional and uses a WebSocket room server for names, moves and clocks. No account is required. See [private matches](docs/PRIVATE_MATCHES.md) for setup and testing.
 
 **Live app:** https://arthurrid.github.io/Chess-coach/
 
