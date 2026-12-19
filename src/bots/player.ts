@@ -22,9 +22,9 @@ export async function getBotPlayer(id: string): Promise<BotPlayer> {
   return createBot(profile, { model, engine: e });
 }
 
-/** "Ladder 1200" for Ladder's steps, the plain name for everyone else. */
+/** Names are independent of internal bot IDs and strength. */
 export function botDisplayName(profile: BotProfile): string {
-  return profile.id.startsWith('ladder-') ? `${profile.name} ${profile.rating}` : profile.name;
+  return profile.name;
 }
 
 export const LEVELS: { name: string; range: string; min: number; max: number }[] = [

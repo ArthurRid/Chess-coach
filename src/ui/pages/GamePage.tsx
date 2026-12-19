@@ -17,6 +17,7 @@ import { createEngine } from '../../engine';
 import { BackgroundAnalyser } from '../../core/review/background';
 import { dayLabel, savedReview, OUTCOME_WORD, outcomeOf, versus } from '../summaries';
 import { isComplete } from '../../core/review/analysis';
+import { useBotSpeech } from '../useBotSpeech';
 import { botById } from '../../bots/profiles';
 import { getBotPlayer } from '../../bots/player';
 import { botPortrait } from '../../bots/portraits';
@@ -102,6 +103,7 @@ export function GamePage(props: { id: string }) {
   const [botThinking, setBotThinking] = useState(false);
   const [botError, setBotError] = useState('');
   const [botRetry, setBotRetry] = useState(0);
+  const speech = useBotSpeech(game, saveState !== 'saved' || viewPly !== null || !!sheet || !!promotion);
   const gameRef = useRef(game);
   gameRef.current = game;
   const persistRef = useRef<(next: SavedGame) => Promise<void>>(async () => undefined);
@@ -127,6 +129,7 @@ export function GamePage(props: { id: string }) {
         const next: SavedGame = { ...now, moves: [...now.moves, played.san] };
         const end = automaticEnding(board);
         if (end) Object.assign(next, { finished: true, result: end.result, termination: end.termination });
+        if (!end) speech.onMove(board, played);
         await persistRef.current(next);
       } catch (e) {
         if (!cancelled) setBotError(e instanceof Error ? e.message : String(e));
@@ -177,6 +180,7 @@ export function GamePage(props: { id: string }) {
     const next: SavedGame = { ...game!, moves: [...game!.moves, move.san] };
     const end = automaticEnding(board);
     if (end) Object.assign(next, { finished: true, result: end.result, termination: end.termination });
+    if (!end) speech.onMove(board, move);
     setPromotion(null);
     void persist(next);
   }
@@ -281,6 +285,20 @@ export function GamePage(props: { id: string }) {
     </Sheet>
   );
 
+  const botProfile = game.bot ? botById(game.bot.id) : undefined;
+  const greeting = !game.finished && total < 2 ? botProfile?.hello : undefined;
+  const line = viewing ? undefined : speech.line ?? greeting;
+  const speechBubble = botProfile && (speech.custom || line) && (
+    <div class="bot-hello" aria-live="polite">
+      {line && (
+        <>
+          <div class="bot-portrait" dangerouslySetInnerHTML={{ __html: botPortrait(botProfile.id) }} />
+          <div class="bubble">{line}</div>
+        </>
+      )}
+    </div>
+  );
+
   if (game.finished) {
     const outcome = outcomeOf(game);
     const sub = [outcome === 'other' ? null : OUTCOME_WORD[outcome], game.result === '*' ? 'No result' : game.result, dayLabel(game.createdAt)]
@@ -304,6 +322,7 @@ export function GamePage(props: { id: string }) {
           }
         />
         {failedBanner}
+        {speechBubble}
         <ChessBoard state={state} />
         <div class="mnav">
           <button class="icon-btn" disabled={shownPly === 0} onClick={() => go(0)} aria-label="First position">
@@ -343,7 +362,6 @@ export function GamePage(props: { id: string }) {
   const top = orientation === 'white' ? 'black' : 'white';
   const bottom = orientation;
   const nameOf = (c: 'white' | 'black') => (game.myColor === c ? 'You' : c === 'white' ? game.white : game.black);
-  const botProfile = game.bot ? botById(game.bot.id) : undefined;
   const playerRow = (c: 'white' | 'black') => (
     <div class="player">
       <span class={`pdot ${c}`} />
@@ -376,12 +394,7 @@ export function GamePage(props: { id: string }) {
         }
       />
       {failedBanner}
-      {botProfile && total < 2 && (
-        <div class="bot-hello">
-          <div class="bot-portrait" dangerouslySetInnerHTML={{ __html: botPortrait(botProfile.id) }} />
-          <div class="bubble">{botProfile.hello}</div>
-        </div>
-      )}
+      {speechBubble}
       {botError && (
         <p class="notice warn pad">
           {game.bot!.name} couldn't choose a move ({botError}).{' '}

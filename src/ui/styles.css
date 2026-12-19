@@ -460,8 +460,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 .bot-bottom .row { display: flex; gap: 10px; align-items: center; }
 .bot-bottom .where { font-weight: 700; font-size: 14.5px; color: var(--text-2); white-space: nowrap; }
 .bot-bottom .colours { flex: 1; }
-.bot-hello { margin: 6px 16px 0; display: flex; gap: 10px; align-items: center; }
-.bot-hello .bot-portrait { width: 36px; border-radius: 9px; }
+.bot-hello { min-height: 52px; margin: 6px 16px 0; display: flex; gap: 10px; align-items: center; }
+.bot-hello .bot-portrait { flex: none; width: 36px; border-radius: 9px; }
 .bot-hello .bubble { margin: 0; font-size: 13.5px; padding: 7px 11px; }
 .bot-hello .bubble::before { top: 10px; }
 /* ---- Label a game video ---- */

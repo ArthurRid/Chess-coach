@@ -10,61 +10,61 @@ import type { BotProfile } from './types';
 export const BOTS: readonly BotProfile[] = [
   {
     id: 'pip',
-    name: 'Pip',
+    name: 'Tage the Tweaker',
     rating: 400,
     kind: 'human',
     style: 'Just learned the rules',
-    hello: "Hi, I'm Pip. Good luck.",
+    hello: "Bro, my queen just looked at your king. I’m already geeking.",
     lean: {},
   },
   {
     id: 'benny',
     maiaElo: 875,
     maxDrop: 70,
-    name: 'Benny',
+    name: 'Roos the Rooster',
     rating: 1000,
     kind: 'human',
     style: 'Early queen attacks',
-    hello: "Hello, I'm Benny. Let's play.",
+    hello: "I asked for a list of my weaknesses. They sent a blank page.",
     lean: { queenEarly: 0.6, check: 0.3 },
   },
   {
     id: 'rosa',
     maiaElo: 750,
     maxDrop: 70,
-    name: 'Rosa',
+    name: 'Brage the Blunderer',
     rating: 1100,
     kind: 'human',
     style: 'Solid, likes to trade pieces',
-    hello: "Hi, I'm Rosa. Have a good game.",
+    hello: "Let me finish my burger before you start that check bullshit.",
     lean: { trade: 0.6 },
   },
   {
     id: 'marguerite',
     maiaElo: 1500,
     maxDrop: 70,
-    name: 'Marguerite',
+    name: 'Ace the Alpha',
     rating: 1500,
     kind: 'human',
     style: 'Gambits, gives pawns for attack',
-    hello: "Hello, I'm Marguerite. Ready when you are.",
+    hello: "Woof. Woof woof. GRRRR.",
     lean: { check: 0.4, forward: 0.15, trade: -0.3 },
   },
   ...(
     [
-      [600, 600, 80],
-      [1200, 1050, 70],
-      [1800, 1900, 45],
-      [2400, 2600, 22],
+      [600, 600, 80, "Milan the Mindless", "ChatGPT, I’m playing chess. Just give me the move. No explanation."],
+      [1200, 1050, 70, "Maurits the Menace", "I’d offer peace, but I’ve already started cooking."],
+      [1800, 1900, 45, "Ladder 1800", "Hi, I'm Ladder. Pick a step."],
+      [2400, 2600, 22, "Arthur Fischer", "Take your time. I’ve already decided how you lose."],
     ] as const
   ).map(
-    ([rating, maiaElo, maxDrop]): BotProfile => ({
+    ([rating, maiaElo, maxDrop, name, hello]): BotProfile => ({
       id: `ladder-${rating}`,
-      name: 'Ladder',
+      name,
       rating,
       kind: 'human',
       style: 'Plain human style, no taste',
-      hello: "Hi, I'm Ladder. Pick a step.",
+      hello,
       lean: {},
       maiaElo,
       maxDrop,
@@ -84,3 +84,14 @@ export const BOTS: readonly BotProfile[] = [
 export function botById(id: string): BotProfile | undefined {
   return BOTS.find((b) => b.id === id);
 }
+
+// A second line for the existing opening bubble, before either side has played twice.
+export const openingLines = new Map<string, string>([
+  ['pip', 'My queen solos your entire bloodline. WATCH.'],
+  ['ladder-600', 'It says ‘trust your instincts.’ I’m screwed.'],
+  ['benny', 'When we disagree, that’s your first mistake.'],
+  ['rosa', 'WHO THE HELL ATE MY FRIES? Oh. Me.'],
+  ['ladder-1200', 'I’ll spare your king. The rest are getting cooked.'],
+  ['marguerite', 'WOOF! WOOF! …woof.'],
+  ['ladder-2400', 'You’re playing for second place in a two-man tournament.'],
+]);
