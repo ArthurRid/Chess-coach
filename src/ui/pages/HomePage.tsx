@@ -192,12 +192,7 @@ export function HomePage() {
         {all === null && <p class="muted" style={{ marginTop: '24px' }}>Loading…</p>}
       </div>
 
-      <div class="sticky-cta">
-        <a class="btn primary large" href="#/new">
-          <Icon name="plus" size={20} stroke={2.2} /> New game
-        </a>
-      </div>
-      <TabBar active="home" />
+      <TabBar active="home" showPlay />
     </div>
   );
 }

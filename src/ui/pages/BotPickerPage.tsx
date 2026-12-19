@@ -54,12 +54,12 @@ export function BotPickerPage() {
         <Portrait id={chosen.id} class="large" />
         <div class="bubble">{chosen.hello}</div>
       </div>
-      <div class="bot-title">
+      <div class="bot-title" aria-live="polite" aria-atomic="true">
         <span class="name">{botDisplayName(chosen)}</span>
         <span class="rating">{ratingLabel(chosen)}</span>
         <span class="bot-chip">{chosen.style}</span>
       </div>
-      <div class="bot-levels">
+      <div class="bot-levels" role="region" aria-label="Bots by level" tabIndex={0}>
         {LEVELS.map((level) => {
           const bots = BOTS.filter((b) => b.rating >= level.min && b.rating <= level.max).sort((a, b) => a.rating - b.rating);
           if (bots.length === 0) return null;
@@ -112,7 +112,7 @@ export function BotPickerPage() {
             ))}
           </div>
         </div>
-        <button class="btn primary large" disabled={busy} onClick={play}>
+        <button class="btn primary large play-action" disabled={busy} onClick={play}>
           Play {botDisplayName(chosen)}
         </button>
       </div>

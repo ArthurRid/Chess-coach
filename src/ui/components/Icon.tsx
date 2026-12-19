@@ -1,5 +1,24 @@
 /** Line icons drawn for Chess Coach (24 x 24 grid, round caps). */
 const PATHS = {
+  board: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <path d="M9 3h6v6H9zM3 9h6v6H3zM15 9h6v6h-6zM9 15h6v6H9z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M5 7h2l2-3h6l2 3h2q3 0 3 3v7q0 3-3 3H5q-3 0-3-3v-7q0-3 3-3Z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
+  bot: (
+    <>
+      <rect x="3" y="7" width="18" height="14" rx="4" />
+      <path d="M12 7V3M10 3h4M8 12v1m8-1v1m-7 3q3 2 6 0" />
+    </>
+  ),
+  settings: <path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z" />,
   home: <path d="M3.5 10.2 12 3.5l8.5 6.7V20a.5.5 0 0 1-.5.5h-5v-6h-6v6H4a.5.5 0 0 1-.5-.5z" />,
   games: (
     <>
