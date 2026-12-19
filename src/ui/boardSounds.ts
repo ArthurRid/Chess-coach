@@ -67,20 +67,20 @@ export function moveCue(san: string, side: 'white' | 'black') {
   return side;
 }
 
-export function playMove(san: string, side: 'white' | 'black', ended = false) {
+export function playMove(san: string, side: 'white' | 'black', ended = false, delay = 0) {
   const cue = moveCue(san, side);
   if (cue === 'mate') {
-    play('check');
-    playEnd(0.15);
+    play('check', 1, delay);
+    playEnd(delay + 0.15);
     return;
   }
   if (cue === 'castle') {
-    play(side);
-    play(side === 'white' ? 'black' : 'white', 1, 0.114);
+    play(side, 1, delay);
+    play(side === 'white' ? 'black' : 'white', 1, delay + 0.114);
   } else if (cue === 'promotion') {
-    play(san.includes('x') ? 'capture' : side, 1.22);
+    play(san.includes('x') ? 'capture' : side, 1.22, delay);
   } else {
-    play(cue);
+    play(cue, 1, delay);
   }
-  if (ended) playEnd(0.23);
+  if (ended) playEnd(delay + 0.23);
 }

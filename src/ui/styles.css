@@ -511,3 +511,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(242,
 #play-modes span { flex: 1; }
 #play-modes small { display: block; color: var(--text-2); font-weight: 500; }
 #play-modes [aria-pressed=true] { color: var(--brass); }
+
+cg-board square.queued, cg-board square.current-premove { background-color: rgba(233, 47, 42, .62); }
+cg-board square.premove-dest { background: radial-gradient(rgba(40, 23, 18, .35) 22%, transparent 0); }
+cg-board square.oc.premove-dest { background: radial-gradient(transparent 79%, rgba(40, 23, 18, .34) 80%); }
+cg-board square.premove-dest:hover { background-color: rgba(233, 47, 42, .28); }

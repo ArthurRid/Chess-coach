@@ -8,12 +8,14 @@ import '@lichess-org/chessground/assets/chessground.base.css';
 import '@lichess-org/chessground/assets/chessground.cburnett.css';
 import type { BoardState, Square } from './types';
 
+import { MAX_PREMOVES, possible, projectedFen, type Premove } from './premoves';
+
 const BRUSH: Record<string, string> = { best: 'green', alt: 'blue', played: 'red', threat: 'yellow' };
 
-function toConfig(state: BoardState, onMove: (from: Square, to: Square) => void, coordinates = true): Config {
+function toConfig(state: BoardState, onMove: (from: Square, to: Square) => void, coordinates = true, plan?: BoardProps["plan"]): Config {
   const fenBoard = state.fen.split(' ')[0];
   return {
-    fen: fenBoard,
+    fen: plan ? projectedFen(fenBoard, plan.queue) : fenBoard,
     orientation: state.orientation,
     turnColor: state.fen.split(' ')[1] === 'b' ? 'black' : 'white',
     check: state.check,
@@ -22,17 +24,22 @@ function toConfig(state: BoardState, onMove: (from: Square, to: Square) => void,
     coordinates,
     autoCastle: true,
     animation: { enabled: true, duration: 180 },
-    highlight: { lastMove: true, check: true },
+    highlight: { lastMove: true, check: true,
+      custom: new Map(plan?.queue.flatMap(({ from, to }) => [[from, 'queued'], [to, 'queued']] as const)) },
     movable: {
       free: false,
-      color: state.movableColor ?? undefined,
+      color: plan?.color ?? state.movableColor ?? undefined,
       dests: state.dests as Map<Key, Key[]>,
       showDests: true,
       events: { after: (from, to) => onMove(from, to) },
     },
-    draggable: { enabled: state.movableColor !== null, showGhost: true },
+    draggable: { enabled: !!plan || state.movableColor !== null, showGhost: true },
     selectable: { enabled: true },
-    premovable: { enabled: false },
+    premovable: {
+      enabled: !!plan && plan.queue.length < MAX_PREMOVES,
+      additionalPremoveRequirements: ctx => possible(ctx, state.fen.split(' ')[2]),
+      events: { set: (from, to) => plan?.add({ from, to }) },
+    },
     drawable: {
       enabled: false,
       visible: true,
@@ -54,6 +61,7 @@ function cornerOf(square: Square, orientation: 'white' | 'black') {
 
 export interface BoardProps {
   state: BoardState;
+  plan?: { color: 'white' | 'black'; queue: Premove[]; add: (move: Premove) => void; clear: () => void };
   onMove?: (from: Square, to: Square) => void;
   /** Show a1-h8 labels (off for thumbnails). */
   coordinates?: boolean;
@@ -71,7 +79,7 @@ export function ChessBoard(props: BoardProps) {
   useEffect(() => {
     if (!el.current) return;
     const board = el.current;
-    api.current = Chessground(board, toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true));
+    api.current = Chessground(board, toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true, props.plan));
     // Chessground remembers where the board is on screen and only re-measures on resize or scroll. When
     // something above the board appears or disappears (a notice, the bot's hello), that memory is wrong and
     // taps land on the wrong square, so measure again at the start of every touch.
@@ -87,13 +95,32 @@ export function ChessBoard(props: BoardProps) {
 
   useEffect(() => {
     if (!api.current) return;
-    const config = toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true);
+    const config = toConfig(props.state, (f, t) => onMove.current?.(f, t), props.coordinates ?? true, props.plan);
+    api.current.cancelPremove();
     api.current.set(config);
     api.current.setAutoShapes(config.drawable?.autoShapes ?? []);
-  }, [props.state]);
+  }, [props.state, props.plan]);
+
+  const tap = useRef<Key | undefined>(undefined);
+  function clearPlan() {
+    api.current?.cancelMove();
+    props.plan?.clear();
+  }
 
   return (
-    <div class={`board-wrap${props.thumb ? ' mini' : ''}`}>
+    <div onContextMenu={e => {
+      if (props.plan) { e.preventDefault(); clearPlan(); }
+    }} onPointerDown={e => {
+      const board = api.current;
+      tap.current = undefined;
+      if (!board || !props.plan || board.state.selected) return;
+      board.state.dom.bounds.clear();
+      const key = board.getKeyAtDomPos([e.clientX, e.clientY]);
+      if (props.plan.queue.some(m => m.to === key)) tap.current = key;
+    }} onPointerUp={e => {
+      if (tap.current && tap.current === api.current?.getKeyAtDomPos([e.clientX, e.clientY])) clearPlan();
+      tap.current = undefined;
+    }} class={`board-wrap${props.thumb ? ' mini' : ''}`}>
       <div ref={el} class="board" />
       {props.marker && (
         <div class="board-marker" style={{ ...cornerOf(props.marker.square, props.state.orientation), transform: 'translate(-50%, -50%)' }}>

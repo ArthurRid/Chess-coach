@@ -1,3 +1,4 @@
+import { usePremoves } from '../premovePreference';
 import { soundsEnabled, setSoundsEnabled } from '../boardSounds';
 import { Recovery } from '../components/Recovery';
 import { useEffect, useState } from 'preact/hooks';
@@ -7,6 +8,7 @@ import { TabBar } from '../components/TabBar';
 import { getStore, lastBackupAt } from '../store';
 
 export function MorePage() {
+  const [premoves, togglePremoves] = usePremoves();
   const [sound, setSound] = useState(soundsEnabled);
   const [count, setCount] = useState(0);
   const [binCount, setBinCount] = useState(0);
@@ -51,6 +53,10 @@ export function MorePage() {
         }}>
           <span class="main"><span class="t">Board sounds</span></span>
           <span>{sound ? 'On' : 'Off'}</span>
+        </button>
+        <button class="row" role="switch" aria-label="Premoves" aria-checked={premoves} onClick={togglePremoves}>
+          <span class="main"><span class="t">Premoves</span></span>
+          <span>{premoves ? 'On' : 'Off'}</span>
         </button>
         <div class="section-head">
           <h2>Backup</h2>

@@ -1,9 +1,11 @@
+import { usePremoves } from '../premovePreference';
 import { playEnd, playMove, prepareSounds, soundsEnabled, setSoundsEnabled } from '../boardSounds';
 import { Recording } from '../../storage/recording';
 import { SaveConflict, readReview } from '../../storage/types';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Chess } from 'chess.js';
+import { MAX_PREMOVES, playQueued, type Premove } from '../../board/premoves';
 import { ChessBoard } from '../../board/ChessBoard';
 import { boardStateFor } from '../../board/legal';
 import type { Square } from '../../board/types';
@@ -56,6 +58,7 @@ function captured(fen: string) {
 
 export function GamePage(props: { id: string }) {
   const [game, setGame] = useState<SavedGame | null | undefined>(undefined);
+  const [premoves, togglePremoves] = usePremoves();
   const [sound, setSound] = useState(soundsEnabled);
   const [analysed, setAnalysed] = useState(false);
   const writer = useRef<Recording | null>(null);
@@ -102,6 +105,12 @@ export function GamePage(props: { id: string }) {
   }, [movesKey, saveState]);
 
   // Bot games: when it is the bot's turn, it chooses a move, "thinks" for a natural moment, then plays.
+  const [queue, setQueue] = useState<Premove[]>([]);
+  const pending = useRef(queue);
+  function updateQueue(moves: Premove[]) {
+    pending.current = moves;
+    setQueue(moves);
+  }
   const [botThinking, setBotThinking] = useState(false);
   const [botError, setBotError] = useState('');
   const [botRetry, setBotRetry] = useState(0);
@@ -129,12 +138,17 @@ export function GamePage(props: { id: string }) {
         const board = replay(now);
         const played = board.move(move.san);
         const next: SavedGame = { ...now, moves: [...now.moves, played.san] };
+        const reply = playQueued(board, pending.current);
+        if (reply) next.moves.push(reply.san);
         const end = automaticEnding(board);
+        updateQueue(reply && !end ? pending.current.slice(1) : []);
         if (end) Object.assign(next, { finished: true, result: end.result, termination: end.termination });
-        playMove(played.san, played.color === 'w' ? 'white' : 'black', !!end);
-        if (!end) speech.onMove(board, played);
+        playMove(played.san, played.color === 'w' ? 'white' : 'black', !!end && !reply);
+        if (reply) playMove(reply.san, reply.color === 'w' ? 'white' : 'black', !!end, 0.1);
+        if (!end) speech.onMove(board, reply ?? played);
         await persistRef.current(next);
       } catch (e) {
+        if (!cancelled) updateQueue([]);
         if (!cancelled) setBotError(e instanceof Error ? e.message : String(e));
       } finally {
         if (!cancelled) setBotThinking(false);
@@ -159,6 +173,7 @@ export function GamePage(props: { id: string }) {
 
   persistRef.current = persist;
   async function persist(next: SavedGame) {
+    gameRef.current = next;
     setGame(next);
     setSaveState('saving');
     try {
@@ -166,6 +181,7 @@ export function GamePage(props: { id: string }) {
       setGame(stored);
       setSaveState('saved');
     } catch (error) {
+      updateQueue([]);
       setSaveState(error instanceof SaveConflict ? 'conflict' : 'failed');
     }
   }
@@ -190,6 +206,7 @@ export function GamePage(props: { id: string }) {
   }
 
   function undo() {
+    updateQueue([]);
     if (game!.moves.length === 0) return;
     setViewPly(null);
     // Against a bot, take back the bot's reply too, so it is your move again.
@@ -232,6 +249,7 @@ export function GamePage(props: { id: string }) {
   const state = boardStateFor(shown, orientation, saveState === 'saved' && !viewing && !game.finished && !botTurn);
   const go = (ply: number) => {
     if (ply > 0 && ply <= total && ply !== shownPly) playMove(game.moves[ply - 1], ply % 2 ? 'white' : 'black');
+    updateQueue([]);
     setViewPly(ply >= total ? null : Math.max(0, ply));
   };
 
@@ -284,6 +302,11 @@ export function GamePage(props: { id: string }) {
           setSoundsEnabled(!sound);
           setSound(!sound);
         }}>Board sounds {sound ? 'on' : 'off'}</button>
+        {game.bot && !game.finished && (
+          <button class="btn" aria-pressed={premoves} onClick={togglePremoves}>
+            Premoves {premoves ? 'on' : 'off'}
+          </button>
+        )}
         <button class="btn" onClick={exportPgn}>
           <Icon name="share" size={18} /> Export PGN
         </button>
@@ -400,7 +423,7 @@ export function GamePage(props: { id: string }) {
           </>
         }
         right={
-          <button class="icon-btn brass" disabled={saveState !== 'saved'} onClick={() => setSheet('finish')}>
+          <button class="icon-btn brass" disabled={saveState !== 'saved'} onClick={() => { updateQueue([]); setSheet('finish'); }}>
             Finish
           </button>
         }
@@ -416,7 +439,15 @@ export function GamePage(props: { id: string }) {
         </p>
       )}
       {playerRow(top)}
-      <ChessBoard state={state} onMove={(f, t) => play(f, t)} />
+      <ChessBoard state={state} onMove={(f, t) => play(f, t)}
+        plan={premoves && botTurn && game.myColor && !viewing && !sheet && !botError ? {
+          color: game.myColor, queue,
+          add: move => {
+            if (gameRef.current === game && pending.current === queue && queue.length < MAX_PREMOVES)
+              updateQueue([...queue, move]);
+          },
+          clear: () => updateQueue([]),
+        } : undefined} />
       {playerRow(bottom)}
       <MoveStrip moves={game.moves} current={shownPly} onSelect={go} />
       {viewing ? (
@@ -427,7 +458,10 @@ export function GamePage(props: { id: string }) {
           </button>
         </div>
       ) : (
-        total === 0 && <p class="muted pad" style={{ marginTop: '10px' }}>Tap a piece, then the square it moves to. Or drag it.</p>
+        queue.length ? <div class="viewing">
+          <span aria-live="polite">{queue.length === 1 ? 'Premove' : 'Premoves'} · {queue.map(m => m.from + '–' + m.to).join('  ')}</span>
+          <button class="text-btn" onClick={() => updateQueue([])}>Cancel</button>
+        </div> : total === 0 && <p class="muted pad" style={{ marginTop: '10px' }}>Tap a piece, then the square it moves to. Or drag it.</p>
       )}
 
       <div class="toolbar">
@@ -448,7 +482,7 @@ export function GamePage(props: { id: string }) {
             <Icon name="flip" size={22} />
             <span>Flip</span>
           </button>
-          <button class="tool" onClick={() => setSheet('more')}>
+          <button class="tool" onClick={() => { updateQueue([]); setSheet('more'); }}>
             <Icon name="more" size={22} />
             <span>More</span>
           </button>
